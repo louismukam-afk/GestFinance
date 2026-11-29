@@ -7,6 +7,34 @@ use Illuminate\Support\Collection;
 
 class RapportImportBiometrie
 {
+    public function correctionsRequete(Collection $heures): Collection
+    {
+        return $heures->whereNotNull('type_requete')->groupBy('id_personnel')->map(function ($items) {
+            return [
+                'id_personnel' => $items->first()->id_personnel,
+                'enseignant' => $items->first()->personnel->nom ?? '-',
+                'corrections' => $items->sortBy('date_seance')->map(function ($heure) {
+                    $sanctionApres = $heure->sanction_annulee ? 0 : round(max($heure->duree_prevue - $heure->duree_realisee, 0) * $heure->montant_taux, 2);
+                    $sanctionAvant = $heure->sanction_avant_requete;
+                    $montantAvant = $heure->montant_avant_requete;
+                    return [
+                        'date' => $heure->date_seance->format('d/m/Y'),
+                        'matiere' => $heure->cours?->programme?->matiere?->nom_matiere ?? '-',
+                        'plage' => substr($heure->heure_debut_prevue, 0, 5).' - '.substr($heure->heure_fin_prevue, 0, 5),
+                        'type' => $heure->libelle_type_requete ?? $heure->type_requete,
+                        'sanction_avant' => $sanctionAvant,
+                        'sanction_apres' => $sanctionApres,
+                        'sanction_levee' => $sanctionAvant === null ? null : round($sanctionAvant - $sanctionApres, 2),
+                        'heures_avant' => $heure->duree_avant_requete,
+                        'heures_apres' => $heure->duree_realisee,
+                        'heures_montant' => $montantAvant === null ? null : round($heure->montant_total - $montantAvant, 2),
+                        'observation' => $heure->observation,
+                    ];
+                })->values(),
+            ];
+        })->values();
+    }
+
     public function finances(Collection $heures): Collection
     {
         return $heures->groupBy(fn($heure) => $heure->id_personnel.'|'.$heure->date_seance->format('Y-m'))

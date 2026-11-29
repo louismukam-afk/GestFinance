@@ -57,4 +57,23 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertSame('justifie', $evenement['statuts']);
         $this->assertEquals(2, $evenement['manquantes']);
     }
+
+    public function test_request_report_lists_corrected_slots_even_when_no_anomaly_remains(): void
+    {
+        $levee = $this->heure(2, 0);
+        $levee->fill(['type_requete' => 'absence_justifiee', 'sanction_annulee' => true,
+            'duree_avant_requete' => 0, 'montant_avant_requete' => 0, 'sanction_avant_requete' => 6000]);
+        $presence = $this->heure(2, 2);
+        $presence->fill(['type_requete' => 'presence_manuelle', 'sanction_annulee' => true,
+            'duree_avant_requete' => 0, 'montant_avant_requete' => 0, 'sanction_avant_requete' => 0]);
+        $nonModifiee = $this->heure(2, 2);
+        $rapport = (new RapportImportBiometrie())->correctionsRequete(collect([$levee, $presence, $nonModifiee]));
+
+        $this->assertCount(2, $rapport[0]['corrections']);
+        $this->assertSame('08:00 - 10:00', $rapport[0]['corrections'][0]['plage']);
+        $this->assertEquals(6000, $rapport[0]['corrections'][0]['sanction_levee']);
+        $this->assertEquals(0, $rapport[0]['corrections'][0]['heures_montant']);
+        $this->assertEquals(6000, $rapport[0]['corrections'][1]['heures_montant']);
+        $this->assertEquals(0, $rapport[0]['corrections'][1]['sanction_levee']);
+    }
 }

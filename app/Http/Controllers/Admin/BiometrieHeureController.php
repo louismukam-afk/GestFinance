@@ -107,6 +107,11 @@ class BiometrieHeureController extends Controller
         $heures->loadMissing('cours.programme.specialite');
         $service = new RapportImportBiometrie();
         $disciplines = DisciplinePersonnel::where('id_biometrie_import', $import->id)->get();
+        $corrections = $data['rapport'] === 'discipline' && $import->estRequete()
+            ? $service->correctionsRequete($heures) : collect();
+        $bulletins = $corrections->isNotEmpty()
+            ? (new \App\Services\BulletinsVacataires())->pourImport($import, isset($data['id_personnel']) ? (int) $data['id_personnel'] : null)->keyBy('id_personnel')
+            : collect();
 
         return Pdf::loadView('Admin.EmploiTemps.biometrie.rapport_import', [
             'title' => $data['rapport'] === 'discipline' ? 'Rapport de discipline des enseignants' : 'Rapport financier de consolidation',
@@ -114,6 +119,8 @@ class BiometrieHeureController extends Controller
             'import' => $import,
             'groupes' => $data['rapport'] === 'discipline' ? $service->discipline($heures, $disciplines) : collect(),
             'finances' => $data['rapport'] === 'financier' ? $service->finances($heures) : collect(),
+            'corrections' => $corrections,
+            'bulletins' => $bulletins,
         ])->setPaper('a4', 'landscape')->stream('rapport_'.$data['rapport'].'_import_'.$import->id.'.pdf');
     }
 

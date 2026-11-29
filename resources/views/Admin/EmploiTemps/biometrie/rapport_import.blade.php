@@ -21,6 +21,30 @@
     Periode : {{ $import->date_debut->format('d/m/Y') }} au {{ $import->date_fin->format('d/m/Y') }}.
     Pointages : {{ $import->total_lignes }} ; non associes : {{ $import->total_non_associees }}.</p>
     @if($rapport === 'discipline')
+      @if($import->estRequete())
+        <p class="muted">Plages modifiees par la requete. Les variations par plage sont des montants bruts calcules, avant plafonnement et impots ; elles ne constituent pas une preuve de paiement.</p>
+        @forelse($corrections as $enseignant)
+            <h2>{{ $enseignant['enseignant'] }}</h2>
+            <table><thead><tr><th>Date / plage</th><th>Matiere</th><th>Decision</th><th>Sanction avant / apres</th><th>Variation sanction</th><th>Heures avant / apres</th><th>Variation brut heures</th><th>Justification</th></tr></thead><tbody>
+            @foreach($enseignant['corrections'] as $correction)
+                <tr><td>{{ $correction['date'] }}<br>{{ $correction['plage'] }}</td><td>{{ $correction['matiere'] }}</td><td>{{ $correction['type'] }}</td>
+                <td class="right">{{ $correction['sanction_avant'] === null ? 'Non disponible' : number_format($correction['sanction_avant'], 2, ',', ' ') }} / {{ number_format($correction['sanction_apres'], 2, ',', ' ') }}</td>
+                <td class="right">{{ $correction['sanction_levee'] === null ? 'Non disponible' : number_format($correction['sanction_levee'], 2, ',', ' ') }}</td>
+                <td class="right">{{ $correction['heures_avant'] === null ? 'Non disponible' : number_format($correction['heures_avant'], 2, ',', ' ') }} / {{ number_format($correction['heures_apres'], 2, ',', ' ') }}</td>
+                <td class="right">{{ $correction['heures_montant'] === null ? 'Non disponible' : number_format($correction['heures_montant'], 2, ',', ' ') }}</td><td>{{ $correction['observation'] }}</td></tr>
+            @endforeach
+            </tbody></table>
+            @php($bulletin = $bulletins->get($enseignant['id_personnel']))
+            @if($bulletin)
+                <p><strong>Total net de la requete : {{ number_format($bulletin['net_a_payer'], 2, ',', ' ') }} FCFA</strong> — {{ $bulletin['statut'] }}. Le net provisoire est avant frais de transfert ; une ligne validee correspond a un ordre archive et ne prouve pas son execution.</p>
+                <table><thead><tr><th>Entite</th><th>Statut</th><th>Brut fiscal</th><th>Impot</th><th>Frais</th><th>Net a payer</th></tr></thead><tbody>
+                @foreach($bulletin['entites'] as $ligne)<tr><td>{{ $ligne['entite_nom'] }}</td><td>{{ $ligne['valide'] ? 'Valide' : 'Provisoire' }}</td>@foreach(['brut_fiscal', 'impot', 'frais_transfert', 'net_a_payer'] as $cle)<td class="right">{{ number_format($ligne[$cle], 2, ',', ' ') }}</td>@endforeach</tr>@endforeach
+                </tbody></table>
+            @else
+                <p>Aucun montant payable disponible dans le bulletin pour cette requete.</p>
+            @endif
+        @empty<p>Aucune plage corrigee dans cette requete.</p>@endforelse
+      @else
         <p class="muted">Constats issus des horaires planifies et des heures consolidees de cet import. Une presence non etablie ou un pointage incomplet reste a verifier. Les pointages non associes ne permettent pas d'attribuer une absence a un enseignant.</p>
         @foreach($groupes as $groupe)
             <h2>Specialite : {{ $groupe['specialite'] }}</h2>
@@ -41,6 +65,7 @@
                 @endforelse
             @endforeach
         @endforeach
+      @endif
     @else
         <p class="muted">Montants en FCFA. La coupe correspond aux heures non realisees au taux de chaque plage. La sanction supplementaire est plafonnee au brut realise pour chaque enseignant et chaque mois. Le net est un montant a payer, et non une preuve de paiement.</p>
         @foreach($finances->chunk(25) as $lignes)
