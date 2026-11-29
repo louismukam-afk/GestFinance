@@ -107,7 +107,7 @@ class BiometrieHeureController extends Controller
         $heures->loadMissing('cours.programme.specialite');
         $service = new RapportImportBiometrie();
         $disciplines = DisciplinePersonnel::where('id_biometrie_import', $import->id)->get();
-        $corrections = $data['rapport'] === 'discipline' && $import->estRequete()
+        $corrections = $import->estRequete()
             ? $service->correctionsRequete($heures) : collect();
         $bulletins = $corrections->isNotEmpty()
             ? (new \App\Services\BulletinsVacataires())->pourImport($import, isset($data['id_personnel']) ? (int) $data['id_personnel'] : null)->keyBy('id_personnel')
@@ -197,14 +197,22 @@ class BiometrieHeureController extends Controller
 
     public function exportExcel(Request $request)
     {
-        return Excel::download(new HeuresRealiseesExport($this->heuresRealiseesCollection($request)), 'heures_realisees_enseignants.xlsx');
+        $import = $request->filled('id_biometrie_import') ? BiometrieImport::find($request->id_biometrie_import) : null;
+        $heures = $this->heuresRealiseesCollection($request);
+        if ($import?->estRequete()) { $heures = $heures->whereNotNull('type_requete')->values(); }
+        return Excel::download(new HeuresRealiseesExport($heures, !$import?->estRequete()), 'heures_realisees_enseignants.xlsx');
     }
 
     public function exportPdf(Request $request)
     {
         $request->validate(['tableau' => 'nullable|in:complet,detail,totaux']);
         $tableau = $request->input('tableau') ?: 'complet';
+        $import = $request->filled('id_biometrie_import') ? BiometrieImport::find($request->id_biometrie_import) : null;
+        if ($import?->estRequete() && $tableau !== 'detail') {
+            return $this->rapportImport(new Request(['rapport' => 'financier', 'id_personnel' => $request->id_personnel]), $import);
+        }
         $heures = $this->heuresRealiseesCollection($request);
+        if ($import?->estRequete()) { $heures = $heures->whereNotNull('type_requete')->values(); }
         $pdf = Pdf::loadView('Admin.EmploiTemps.biometrie.pdf', [
             'title' => $tableau === 'totaux' ? 'Recapitulatif global des heures et paiements' : 'Decompte des heures realisees',
             'tableau' => $tableau,

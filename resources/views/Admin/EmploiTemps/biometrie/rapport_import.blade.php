@@ -20,8 +20,7 @@
     <p><strong>Import #{{ $import->id }} - {{ $import->libelle }}</strong><br>
     Periode : {{ $import->date_debut->format('d/m/Y') }} au {{ $import->date_fin->format('d/m/Y') }}.
     Pointages : {{ $import->total_lignes }} ; non associes : {{ $import->total_non_associees }}.</p>
-    @if($rapport === 'discipline')
-      @if($import->estRequete())
+    @if($import->estRequete())
         <p class="muted">Plages modifiees par la requete. Les variations par plage sont des montants bruts calcules, avant plafonnement et impots ; elles ne constituent pas une preuve de paiement.</p>
         @forelse($corrections as $enseignant)
             <h2>{{ $enseignant['enseignant'] }}</h2>
@@ -44,7 +43,7 @@
                 <p>Aucun montant payable disponible dans le bulletin pour cette requete.</p>
             @endif
         @empty<p>Aucune plage corrigee dans cette requete.</p>@endforelse
-      @else
+    @elseif($rapport === 'discipline')
         <p class="muted">Constats issus des horaires planifies et des heures consolidees de cet import. Une presence non etablie ou un pointage incomplet reste a verifier. Les pointages non associes ne permettent pas d'attribuer une absence a un enseignant.</p>
         @foreach($groupes as $groupe)
             <h2>Specialite : {{ $groupe['specialite'] }}</h2>
@@ -65,16 +64,15 @@
                 @endforelse
             @endforeach
         @endforeach
-      @endif
     @else
         <p class="muted">Montants en FCFA. La coupe correspond aux heures non realisees au taux de chaque plage. La sanction supplementaire est plafonnee au brut realise pour chaque enseignant et chaque mois. Le net est un montant a payer, et non une preuve de paiement.</p>
         @foreach($finances->chunk(25) as $lignes)
             <table>
-                <thead><tr><th>Enseignant</th><th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Net a payer</th><th>Impact total</th></tr></thead>
+                <thead><tr><th>Enseignant</th><th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
                 <tbody>
                     @foreach($lignes as $ligne)
                         <tr><td>{{ $ligne['enseignant'] }}</td><td>{{ $ligne['mois'] }}</td>
-                            @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'montant_total', 'impact_total'] as $cle)
+                            @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
                                 <td class="right">{{ number_format($ligne[$cle], 0, ',', ' ') }}</td>
                             @endforeach
                         </tr>
@@ -82,7 +80,7 @@
                 </tbody>
                 @if($loop->last)
                     <tfoot><tr><th colspan="2">TOTAL GENERAL</th>
-                        @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'montant_total', 'impact_total'] as $cle)
+                        @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
                             <th class="right">{{ number_format($finances->sum($cle), 0, ',', ' ') }}</th>
                         @endforeach
                     </tr></tfoot>

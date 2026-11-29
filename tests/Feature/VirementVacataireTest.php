@@ -540,6 +540,62 @@ class VirementVacataireTest extends TestCase
         catch (ValidationException $e) { $this->assertArrayHasKey('import', $e->errors()); }
     }
 
+    public function test_request_restores_earned_hours_and_actually_deducted_sanction_without_unrelated_teacher(): void
+    {
+        $travail = $this->import->heures_realisees()->first();
+        $travail->update(['duree_prevue' => 4, 'duree_realisee' => 4, 'montant_total' => 12000]);
+        $absence = $travail->replicate();
+        $absence->fill(['id_seance_cours' => 2, 'duree_prevue' => 2, 'duree_realisee' => 0, 'montant_total' => 0]);
+        $absence->save();
+        $this->controller->store(Request::create('/', 'POST', $this->data()), $this->import);
+        $requete = $this->nouvelleRequete();
+        foreach ([$travail, $absence] as $source) {
+            $copie = $source->replicate();
+            $copie->id_biometrie_import = $requete->id;
+            if ($source->id === $absence->id) {
+                $copie->fill(['type_requete' => 'presence_manuelle', 'duree_avant_requete' => 0,
+                    'montant_avant_requete' => 0, 'sanction_avant_requete' => 6000,
+                    'duree_realisee' => 2, 'montant_total' => 6000]);
+            }
+            $copie->save();
+        }
+        $autre = personnel::create(['nom' => 'Enseignant sans requete', 'niveau_etude' => '123', 'id_banque' => 1]);
+        $copie = $travail->replicate();
+        $copie->fill(['id_biometrie_import' => $requete->id, 'id_personnel' => $autre->id, 'id_seance_cours' => 3]);
+        $copie->save();
+        $lignes = (new \App\Services\PaieImportVacataire())->lignes($requete);
+        $this->assertCount(1, $lignes);
+        $this->assertSame($this->personnel->id, $lignes->first()['id_personnel']);
+        $this->assertEquals(12000, $lignes->first()['brut_fiscal']);
+        $this->assertEquals(11340, $lignes->first()['net_avant_frais']);
+        $this->assertCount(1, (new \App\Services\BulletinsVacataires())->pourImport($requete));
+    }
+
+    public function test_legacy_order_does_not_refund_a_sanction_that_was_never_deducted(): void
+    {
+        $this->import->update(['date_debut' => '2026-09-01']);
+        $travail = $this->import->heures_realisees()->first();
+        $travail->update(['duree_prevue' => 4, 'duree_realisee' => 4, 'montant_total' => 12000]);
+        $absence = $travail->replicate();
+        $absence->fill(['id_seance_cours' => 2, 'date_seance' => '2026-09-29', 'duree_prevue' => 2, 'duree_realisee' => 0, 'montant_total' => 0]);
+        $absence->save();
+        $this->controller->store(Request::create('/', 'POST', $this->data()), $this->import);
+        $this->assertEquals(12000, VirementVacataire::first()->lignes->first()->brut_fiscal);
+        (new \App\Http\Controllers\Admin\RequeteVacataireController())->store(new Request([
+            'id_import_parent' => $this->import->id, 'mois_requete' => '2026-09', 'motif_requete' => 'Presence attestee',
+        ]));
+        $requete = BiometrieImport::where('type_import', 'requete')->latest('id')->firstOrFail();
+        $copie = $absence->replicate();
+        $copie->fill(['id_biometrie_import' => $requete->id, 'type_requete' => 'presence_manuelle',
+            'duree_avant_requete' => 0, 'montant_avant_requete' => 0, 'sanction_avant_requete' => 6000,
+            'duree_realisee' => 2, 'montant_total' => 6000]);
+        $copie->save();
+        $ligne = (new \App\Services\PaieImportVacataire())->lignes($requete)->first();
+        $this->assertEquals(6000, $ligne['brut_fiscal']);
+        $this->assertEquals(5670, $ligne['net_avant_frais']);
+        $this->assertEquals(12000, VirementVacataire::first()->lignes->first()->brut_fiscal);
+    }
+
     public function test_successive_requests_cannot_repay_the_same_supplement(): void
     {
         $this->preparerCoursManuel();

@@ -14,6 +14,12 @@ class BulletinsVacataires
         $heures = HeureRealiseeEnseignant::where('id_biometrie_import', $import->id)
             ->when($personnelId, fn($q) => $q->where('id_personnel', $personnelId))
             ->with(['personnel.taux_impot', 'personnel.banque'])->orderBy('id')->get();
+        if ($import->estRequete()) {
+            $personnelsCorriges = $heures->whereNotNull('type_requete')->pluck('id_personnel')->unique();
+            $heures = $heures->whereIn('id_personnel', $personnelsCorriges)->values();
+            $archives = $archives->whereIn('id_personnel', $personnelsCorriges)->values();
+            $clesArchivees = $archives->mapWithKeys(fn($l) => [$l->id_entite.'|'.$l->id_personnel => true]);
+        }
         // Un bulletin deja valide ne reprend jamais des heures ou taux modifies depuis.
         $personnelsARecalculer = $heures->filter(fn($h) => !$clesArchivees->has($h->id_entite.'|'.$h->id_personnel))->pluck('id_personnel')->unique();
         $source = $heures->whereIn('id_personnel', $personnelsARecalculer);

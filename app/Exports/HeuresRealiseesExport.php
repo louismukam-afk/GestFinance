@@ -8,15 +8,14 @@ use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 class HeuresRealiseesExport implements WithMultipleSheets
 {
-    public function __construct(private Collection $heures)
+    public function __construct(private Collection $heures, private bool $inclureRecap = true)
     {
     }
 
     public function sheets(): array
     {
-        return [
-            new HeuresRealiseesDetailExport($this->heures),
-            new HeuresRealiseesRecapExport((new DecompteHeuresEnseignant())->totaux($this->heures)),
-        ];
+        $sheets = [new HeuresRealiseesDetailExport($this->heures)];
+        if ($this->inclureRecap) { $sheets[] = new HeuresRealiseesRecapExport((new DecompteHeuresEnseignant())->totaux($this->heures)); }
+        return $sheets;
     }
 }

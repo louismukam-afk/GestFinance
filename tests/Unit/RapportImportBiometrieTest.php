@@ -42,6 +42,14 @@ class RapportImportBiometrieTest extends TestCase
         }
     }
 
+    public function test_absence_without_monthly_earnings_shows_calculated_but_unapplied_sanction(): void
+    {
+        $ligne = (new RapportImportBiometrie())->finances(collect([$this->heure(2, 0)]))->first();
+        $this->assertEquals(6000, $ligne['montant_sanction']);
+        $this->assertEquals(0, $ligne['sanction_retenue']);
+        $this->assertEquals(6000, $ligne['sanction_non_imputable']);
+    }
+
     public function test_discipline_report_groups_by_specialty_and_teacher_and_preserves_justification(): void
     {
         $discipline = new DisciplinePersonnel([

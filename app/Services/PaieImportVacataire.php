@@ -11,6 +11,12 @@ class PaieImportVacataire
     public function lignes(BiometrieImport $import, ?Collection $heures = null): Collection
     {
         $heures ??= $import->heures_realisees()->with(['personnel.taux_impot', 'personnel.banque'])->orderBy('id')->get();
+        if ($import->estRequete()) {
+            // Conserver tout le mois pour recalculer les plafonds, mais uniquement pour les enseignants corriges.
+            $personnelsCorriges = $heures->whereNotNull('type_requete')->pluck('id_personnel')->unique();
+            $heures = $heures->whereIn('id_personnel', $personnelsCorriges)->values();
+            if ($heures->isEmpty()) { return collect(); }
+        }
         abort_if($heures->contains(fn($h) => !$h->personnel), 422, 'Un enseignant consolide est introuvable.');
         $defaut = TauxImpot::where('par_defaut', true)->firstOrFail();
         $initiales = collect();
