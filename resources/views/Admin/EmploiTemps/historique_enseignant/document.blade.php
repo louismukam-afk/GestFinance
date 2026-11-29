@@ -1,0 +1,3 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:10px}.synthese-table{width:100%;border-collapse:collapse}.synthese-table th,.synthese-table td{border:1px solid #999;padding:6px}th{background:#eee}</style></head><body>
+<h2>{{ $title }}</h2><p>Enseignant : {{ $personnel->nom }}<br>Periode : {{ $data['date_debut'] ?? 'sans debut' }} au {{ $data['date_fin'] ?? 'sans fin' }}</p><p>Montants nets des bulletins, apres impots et frais pour les lignes validees ; avant frais pour les lignes provisoires. Chaque import chevauchant la periode est pris en entier.</p>
+@include('Admin.EmploiTemps.historique_enseignant.table')</body></html>

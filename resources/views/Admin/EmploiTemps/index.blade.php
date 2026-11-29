@@ -29,6 +29,7 @@
             ['href' => route('cours_enseignants.volumes_specialite'), 'icon' => 'fa-bar-chart', 'label' => 'Volumes horaires'],
             ['href' => route('biometrie_heures.index'), 'icon' => 'fa-calculator', 'label' => 'Decompte heures'],
             ['href' => route('biometrie_heures.historique'), 'icon' => 'fa-history', 'label' => 'Historique consolidations vacataires'],
+            ['href' => route('historique_enseignant.index'), 'icon' => 'fa-user', 'label' => 'Historique des consultations par enseignant'],
             ['href' => route('salles.index'), 'icon' => 'fa-building', 'label' => 'Salles'],
             ['href' => route('taux_horaires.index'), 'icon' => 'fa-money', 'label' => 'Taux horaires'],
             ['href' => route('taux_impots.index'), 'icon' => 'fa-percent', 'label' => 'Taux d impots'],

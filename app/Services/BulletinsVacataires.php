@@ -7,11 +7,12 @@ use Illuminate\Support\Collection;
 
 class BulletinsVacataires
 {
-    public function pourImport(BiometrieImport $import): Collection
+    public function pourImport(BiometrieImport $import, ?int $personnelId = null): Collection
     {
-        $archives = LigneVirementVacataire::where('id_biometrie_import', $import->id)->with('virement')->orderBy('id')->get();
+        $archives = LigneVirementVacataire::where('id_biometrie_import', $import->id)->when($personnelId, fn($q) => $q->where('id_personnel', $personnelId))->with('virement')->orderBy('id')->get();
         $clesArchivees = $archives->mapWithKeys(fn($l) => [$l->id_entite.'|'.$l->id_personnel => true]);
         $heures = HeureRealiseeEnseignant::where('id_biometrie_import', $import->id)
+            ->when($personnelId, fn($q) => $q->where('id_personnel', $personnelId))
             ->with(['personnel.taux_impot', 'personnel.banque'])->orderBy('id')->get();
         // Un bulletin deja valide ne reprend jamais des heures ou taux modifies depuis.
         $personnelsARecalculer = $heures->filter(fn($h) => !$clesArchivees->has($h->id_entite.'|'.$h->id_personnel))->pluck('id_personnel')->unique();

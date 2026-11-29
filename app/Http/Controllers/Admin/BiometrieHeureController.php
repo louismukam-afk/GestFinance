@@ -101,8 +101,8 @@ class BiometrieHeureController extends Controller
     public function rapportImport(Request $request, BiometrieImport $import)
     {
         abort_unless($import->concerneEnseignants(), 404);
-        $data = $request->validate(['rapport' => 'required|in:discipline,financier']);
-        $heures = $this->heuresRealiseesCollection(new Request(['id_biometrie_import' => $import->id]));
+        $data = $request->validate(['rapport' => 'required|in:discipline,financier', 'id_personnel' => 'nullable|integer|min:1']);
+        $heures = $this->heuresRealiseesCollection(new Request(['id_biometrie_import' => $import->id, 'id_personnel' => $data['id_personnel'] ?? null]));
         abort_if($heures->isEmpty(), 422, 'Cet import ne contient aucune heure consolidee.');
         $heures->loadMissing('cours.programme.specialite');
         $service = new RapportImportBiometrie();

@@ -136,6 +136,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('emploi-du-temps/volumes-specialites/pdf', [CoursEnseignantController::class, 'volumesSpecialitePdf'])->name('cours_enseignants.volumes_specialite_pdf');
     Route::get('emploi-du-temps/decompte-heures', [BiometrieHeureController::class, 'index'])->name('biometrie_heures.index');
     Route::get('emploi-du-temps/decompte-heures/historique', [BiometrieHeureController::class, 'historique'])->name('biometrie_heures.historique');
+    Route::get('emploi-du-temps/historique-enseignant', [\App\Http\Controllers\Admin\HistoriqueEnseignantController::class, 'index'])->name('historique_enseignant.index');
+    Route::get('emploi-du-temps/historique-enseignant/synthese', [\App\Http\Controllers\Admin\HistoriqueEnseignantController::class, 'synthese'])->name('historique_enseignant.synthese');
+    Route::get('emploi-du-temps/historique-enseignant/imports/{import}/pointages', [\App\Http\Controllers\Admin\HistoriqueEnseignantController::class, 'pointages'])->name('historique_enseignant.pointages');
     Route::prefix('emploi-du-temps/virements-vacataires')->name('virements_vacataires.')->controller(\App\Http\Controllers\Admin\VirementVacataireController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('/imports/{import}/preparer', 'create')->name('create');

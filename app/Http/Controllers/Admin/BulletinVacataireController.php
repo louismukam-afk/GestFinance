@@ -31,7 +31,7 @@ class BulletinVacataireController extends Controller
     public function pdf(Request $request, BiometrieImport $import)
     {
         $request->validate(['id_personnel' => 'nullable|integer|min:1']);
-        $bulletins = $this->bulletins($import);
+        $bulletins = $this->bulletins($import, $request->filled('id_personnel') ? (int) $request->id_personnel : null);
         if ($request->filled('id_personnel')) {
             $bulletins = $bulletins->where('id_personnel', (int) $request->id_personnel)->values();
             abort_if($bulletins->isEmpty(), 404);
@@ -42,10 +42,10 @@ class BulletinVacataireController extends Controller
         ])->setPaper('a4')->stream('bulletins_vacataires_import_'.$import->id.($request->filled('id_personnel') ? '_personnel_'.$request->id_personnel : '').'.pdf');
     }
 
-    private function bulletins(BiometrieImport $import)
+    private function bulletins(BiometrieImport $import, ?int $personnelId = null)
     {
         abort_unless($import->concerneEnseignants(), 404);
-        $bulletins = (new BulletinsVacataires())->pourImport($import);
+        $bulletins = (new BulletinsVacataires())->pourImport($import, $personnelId);
         abort_if($bulletins->isEmpty(), 422, 'Aucune heure consolidee ni virement archive pour cet import.');
 
         return $bulletins;
