@@ -42,7 +42,13 @@ class BiometrieHeureController extends Controller
         $importSelectionne = $request->filled('id_biometrie_import') ? $imports->firstWhere('id', (int) $request->id_biometrie_import) : null;
         abort_if($request->filled('id_biometrie_import') && !$importSelectionne, 404, 'Import biometrie introuvable.');
         $heures = $importSelectionne ? $this->heuresRealiseesCollection($request) : collect();
-        $totaux = $this->totauxParEnseignant($heures);
+        if ($importSelectionne?->estRequete()) {
+            $corrections = $heures->whereNotNull('type_requete');
+            $totaux = $this->totauxParEnseignant($heures->whereIn('id_personnel', $corrections->pluck('id_personnel'))->values());
+            $heures = $corrections->values();
+        } else {
+            $totaux = $this->totauxParEnseignant($heures);
+        }
 
         $pointagesCours = BiometriePointage::where('id_biometrie_import', $importSelectionne?->id ?? 0)->whereHas('import', function ($query) {
             $query->whereNull('type_import')->orWhereIn('type_import', ['cours', 'manuel']);

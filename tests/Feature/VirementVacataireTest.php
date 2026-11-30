@@ -502,9 +502,9 @@ class VirementVacataireTest extends TestCase
         $this->saisirHeures($this->import, '15:00');
         $this->assertEquals(7, $this->import->heures_realisees()->first()->duree_realisee);
         $this->assertEquals(6, $parent->heures_realisees()->first()->duree_realisee);
-        $this->assertEquals(17010, $controller->impotsImport($this->import)->getData()['lignes']->first()['net']);
+        $this->assertEquals(5670, $controller->impotsImport($this->import)->getData()['lignes']->first()['net']);
         $this->controller->store(Request::create('/', 'POST', $this->data()), $this->import);
-        $this->assertEquals(17010, VirementVacataire::first()->lignes->first()->net_a_payer);
+        $this->assertEquals(5670, VirementVacataire::first()->lignes->first()->net_a_payer);
         $this->assertStringStartsWith('%PDF-', (new BulletinVacataireController())->pdf(new Request(), $this->import)->getContent());
     }
 
@@ -569,6 +569,34 @@ class VirementVacataireTest extends TestCase
         $this->assertEquals(12000, $lignes->first()['brut_fiscal']);
         $this->assertEquals(11340, $lignes->first()['net_avant_frais']);
         $this->assertCount(1, (new \App\Services\BulletinsVacataires())->pourImport($requete));
+    }
+
+    public function test_unpaid_initial_import_and_request_have_separate_amounts(): void
+    {
+        $travail = $this->import->heures_realisees()->first();
+        $travail->update(['duree_prevue' => 8, 'duree_realisee' => 8, 'montant_total' => 24000]);
+        $absence = $travail->replicate();
+        $absence->fill(['id_seance_cours' => 2, 'duree_prevue' => 4, 'duree_realisee' => 0, 'montant_total' => 0]);
+        $absence->save();
+        $requete = $this->nouvelleRequete();
+        foreach ([$travail, $absence] as $source) {
+            $copie = $source->replicate();
+            $copie->id_biometrie_import = $requete->id;
+            if ($source->id === $absence->id) {
+                $copie->fill(['type_requete' => 'presence_manuelle', 'duree_avant_requete' => 0,
+                    'montant_avant_requete' => 0, 'sanction_avant_requete' => 12000,
+                    'duree_realisee' => 4, 'montant_total' => 12000]);
+            }
+            $copie->save();
+        }
+        $service = new \App\Services\PaieImportVacataire();
+        $initial = $service->lignes($this->import)->first();
+        $complement = $service->lignes($requete)->first();
+        $this->assertEquals(12000, $initial['brut_fiscal']);
+        $this->assertEquals(11340, $initial['net_avant_frais']);
+        $this->assertEquals(24000, $complement['brut_fiscal']);
+        $this->assertEquals(22680, $complement['net_avant_frais']);
+        $this->assertTrue($complement['details'][0]['base_initiale_isolee']);
     }
 
     public function test_legacy_order_does_not_refund_a_sanction_that_was_never_deducted(): void
@@ -665,7 +693,7 @@ class VirementVacataireTest extends TestCase
         $this->assertEquals(6, $heure->duree_avant_requete);
         $this->assertEquals(6000, $heure->sanction_avant_requete);
         $this->assertEquals(8, $heure->duree_realisee);
-        $this->assertEquals(24000, (new \App\Services\PaieImportVacataire())->lignes($requete)->first()['brut_fiscal']);
+        $this->assertEquals(12000, (new \App\Services\PaieImportVacataire())->lignes($requete)->first()['brut_fiscal']);
     }
 
     public function test_attested_outage_restores_paid_period_hours_and_actual_sanction_only_once(): void
@@ -790,10 +818,11 @@ class VirementVacataireTest extends TestCase
         $parent = $this->import;
         $this->import = $requete;
         $this->controller->store(Request::create('/', 'POST', $this->data()), $requete);
-        $this->assertEquals(17010, VirementVacataire::first()->lignes->first()->net_a_payer);
+        $this->assertEquals(5670, VirementVacataire::first()->lignes->first()->net_a_payer);
         $this->import = $parent;
-        try { $this->controller->store(Request::create('/', 'POST', $this->data()), $parent); $this->fail('Le paiement initial ne peut pas doubler la requete'); }
-        catch (ValidationException $e) { $this->assertArrayHasKey('personnels', $e->errors()); }
+        $this->controller->store(Request::create('/', 'POST', $this->data()), $parent);
+        $this->assertEquals(11340, VirementVacataire::latest('id')->first()->lignes->first()->net_a_payer);
+        $this->assertSame(2, VirementVacataire::count());
     }
 
     public function test_zero_worked_hours_can_be_kept_when_waiving_a_sanction(): void

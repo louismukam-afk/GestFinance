@@ -3,7 +3,7 @@
 <div class="container">
     <h3 class="text-primary">{{ $title }}</h3>
     <p>{{ $import->libelle }} - Du {{ $import->date_debut->format('d/m/Y') }} au {{ $import->date_fin->format('d/m/Y') }}</p>
-    @if($import->estRequete())<p><strong>Complement apres requete - import initial #{{ $import->id_import_parent }}</strong>. Droits revises moins les montants deja couverts par les ordres valides. Taux initial conserve.</p>@endif
+    @if($import->estRequete())<p><strong>Complement apres requete - import initial #{{ $import->id_import_parent }}</strong>. Droits revises moins le droit initial et les complements deja valides. Le droit initial reste a payer sur son import s'il ne l'a pas ete. Taux initial conserve.</p>@endif
     <div style="margin-bottom: 15px;">
         <a href="{{ route('biometrie_heures.historique') }}" class="btn btn-default"><i class="fa fa-arrow-left"></i> Historique</a>
         <a href="{{ route('taux_impots.index') }}" class="btn btn-default"><i class="fa fa-percent"></i> Taux d'impots</a>

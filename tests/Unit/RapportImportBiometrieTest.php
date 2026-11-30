@@ -98,6 +98,7 @@ class RapportImportBiometrieTest extends TestCase
         $lignes = $service->financesRequete(collect([$corrigee, $autreCours, $autreEnseignant]));
         $this->assertCount(1, $lignes);
         $this->assertEquals(10, $lignes[0]['id_cours']);
+        $this->assertSame('15/10/2026', $lignes[0]['date_seance']);
         $this->assertEquals(6000, $lignes[0]['montant_brut']);
         $correction = $service->correctionsRequete(collect([$corrigee]))[0]['corrections'][0];
         $this->assertEquals(6000, $correction['sanction_levee']);
@@ -113,9 +114,22 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertStringContainsString('Sanction levee calculee', $html);
         $this->assertStringContainsString('Heures reintegrees en brut', $html);
         $this->assertStringContainsString('(#10)', $html);
+        $this->assertStringContainsString('Date de seance', $html);
+        $this->assertStringContainsString('15/10/2026', $html);
         $this->assertStringNotContainsString('(#11)', $html);
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->setPaper('a4', 'landscape')->output();
         $this->assertStringStartsWith('%PDF-', $pdf);
+    }
+
+    public function test_request_financial_table_separates_dates_of_the_same_course(): void
+    {
+        $premiere = $this->heure(2, 2);
+        $premiere->fill(['id_cours_enseignant' => 10, 'type_requete' => 'presence_manuelle']);
+        $seconde = $this->heure(2, 2);
+        $seconde->fill(['id_cours_enseignant' => 10, 'type_requete' => 'presence_manuelle', 'date_seance' => '2026-10-22']);
+        $lignes = (new RapportImportBiometrie())->financesRequete(collect([$premiere, $seconde]));
+        $this->assertCount(2, $lignes);
+        $this->assertSame(['15/10/2026', '22/10/2026'], $lignes->pluck('date_seance')->all());
     }
 
     public function test_request_restitution_total_excludes_other_monthly_earnings_and_confirmed_hours(): void

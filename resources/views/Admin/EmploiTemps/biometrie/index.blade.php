@@ -123,7 +123,7 @@
 
     @if($importSelectionne)
     <h4>Import #{{ $importSelectionne->id }} - {{ $importSelectionne->libelle }}</h4>
-    @if($importSelectionne->estRequete())<p><strong>Consolidation revisee apres requete</strong> - Import initial #{{ $importSelectionne->id_import_parent }}. Les virements et impots portent uniquement sur le complement restant.</p>@endif
+    @if($importSelectionne->estRequete())<p><strong>Consolidation revisee apres requete</strong> - Import initial #{{ $importSelectionne->id_import_parent }}. Le detail ne montre que les plages corrigees ; les totaux reprennent les plages initiales du mois necessaires au calcul. Le complement de la requete est distinct du montant de l'import initial.</p>@endif
     <a href="{{ route('biometrie_heures.index') }}" class="btn btn-default"><i class="fa fa-times"></i> Fermer les details</a>
     <div class="card mb-4">
         <div class="card-header"><strong>Associer un nom biometrie a un enseignant</strong></div>

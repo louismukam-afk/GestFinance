@@ -34,11 +34,12 @@ class RapportImportBiometrie
     public function financesRequete(Collection $heures): Collection
     {
         return $heures->whereNotNull('type_requete')
-            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->id_cours_enseignant.'|'.$h->date_seance->format('Y-m'))
+            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->id_cours_enseignant.'|'.$h->date_seance->format('Y-m-d'))
             ->map(function ($items) {
                 $ligne = $this->finances($items)->first();
                 $ligne['matiere'] = $items->first()->cours?->programme?->matiere?->nom_matiere ?? '-';
                 $ligne['id_cours'] = $items->first()->id_cours_enseignant;
+                $ligne['date_seance'] = $items->first()->date_seance->format('d/m/Y');
                 return $ligne;
             })->values();
     }

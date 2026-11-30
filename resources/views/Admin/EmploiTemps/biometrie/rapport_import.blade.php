@@ -72,10 +72,10 @@
         @endif
         @foreach($finances->chunk(25) as $lignes)
             <table>
-                <thead><tr><th>Enseignant</th>@if($import->estRequete())<th>Cours</th>@endif<th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
+                <thead><tr><th>Enseignant</th>@if($import->estRequete())<th>Cours</th><th>Date de seance</th>@endif<th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
                 <tbody>
                     @foreach($lignes as $ligne)
-                        <tr><td>{{ $ligne['enseignant'] }}</td>@if($import->estRequete())<td>{{ $ligne['matiere'] }} (#{{ $ligne['id_cours'] }})</td>@endif<td>{{ $ligne['mois'] }}</td>
+                        <tr><td>{{ $ligne['enseignant'] }}</td>@if($import->estRequete())<td>{{ $ligne['matiere'] }} (#{{ $ligne['id_cours'] }})</td><td>{{ $ligne['date_seance'] }}</td>@endif<td>{{ $ligne['mois'] }}</td>
                             @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
                                 <td class="right">{{ $import->estRequete() && in_array($cle, ['sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total']) ? '—' : number_format($ligne[$cle], 0, ',', ' ') }}</td>
                             @endforeach
@@ -106,7 +106,7 @@
             </tbody></table>
             @php($bulletin = $bulletins->get($enseignant['id_personnel']))
             @if($bulletin)
-                <p class="muted">Le bulletin ci-dessous est le solde de paie calcule pour la requete. Il peut inclure des montants du mois qui ne figurent pas dans les corrections lorsqu'aucun ordre initial n'est archive ; il ne correspond donc pas necessairement au total des sanctions a restituer.</p>
+                <p class="muted">Le bulletin ci-dessous presente le complement calcule pour la requete. Il inclut les heures confirmees et les variations de sanctions et d'impots ; le montant initial reste rattache a l'import initial. Les anciens ordres valides conservent leur montant archive.</p>
                 <table><thead><tr><th>Entite</th><th>Statut</th><th>Complement brut fiscal</th><th>Impot</th><th>Frais</th><th>Net a payer</th></tr></thead><tbody>
                 @foreach($bulletin['entites'] as $ligne)<tr><td>{{ $ligne['entite_nom'] }}</td><td>{{ $ligne['valide'] ? 'Valide' : 'Provisoire' }}</td>@foreach(['brut_fiscal', 'impot', 'frais_transfert', 'net_a_payer'] as $cle)<td class="right">{{ number_format($ligne[$cle], 2, ',', ' ') }}</td>@endforeach</tr>@endforeach
                 </tbody></table><p><strong>Total net de la requete : {{ number_format($bulletin['net_a_payer'], 2, ',', ' ') }} FCFA</strong> ({{ $bulletin['statut'] }} ; provisoire avant frais, ordre valide sans preuve d'execution).</p>

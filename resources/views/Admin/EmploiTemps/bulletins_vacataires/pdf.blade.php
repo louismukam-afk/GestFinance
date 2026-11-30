@@ -19,7 +19,7 @@ th { background:#eee; } tr { page-break-inside:avoid; }
         <h2>{{ $ligne['entite_nom'] }}</h2>
         <p>Banque : {{ $ligne['banque'] ?: 'Non affectee' }}<br>Compte : {{ $ligne['compte'] ?: 'Non renseigne' }}<br>{{ $ligne['valide'] ? 'Ordre valide OV-'.$ligne['id_virement'] : 'Provisoire - frais de transfert non valides' }}</p>
         @foreach(collect($ligne['details'])->chunk(12) as $details)
-        <table><thead>@if($import->estRequete())<tr><th>Mois</th><th>Droit brut revise</th><th>Deja couvert</th><th>Complement brut</th><th>Impot complementaire</th><th>Complement net</th></tr>@else<tr><th>Mois</th><th>Heures prevues</th><th>Heures realisees</th><th>Montant realise</th><th>Sanction retenue</th><th>Brut fiscal</th><th>Impot</th></tr>@endif</thead><tbody>
+        <table><thead>@if($import->estRequete())<tr><th>Mois</th><th>Droit brut revise</th><th>Base deduite</th><th>Complement brut</th><th>Impot complementaire</th><th>Complement net</th></tr>@else<tr><th>Mois</th><th>Heures prevues</th><th>Heures realisees</th><th>Montant realise</th><th>Sanction retenue</th><th>Brut fiscal</th><th>Impot</th></tr>@endif</thead><tbody>
         @foreach($details as $detail)<tr><td>{{ $detail['mois'] }}</td>@foreach($import->estRequete() ? ['droit_revise','deja_couvert','brut_fiscal','impot','net_avant_frais'] : ['heures_prevues','heures_realisees','montant_realise','sanction_retenue','brut_fiscal','impot'] as $champ)<td class="montant">{{ isset($detail[$champ]) ? number_format($detail[$champ], 2, ',', ' ') : '-' }}</td>@endforeach</tr>@endforeach
         </tbody></table>
         @endforeach

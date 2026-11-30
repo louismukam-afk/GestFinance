@@ -47,16 +47,27 @@ class PaieImportVacataire
         $lignes = (new PreparationVirementVacataire())->lignes($heures, $defaut);
         if (!$import->estRequete()) { return $lignes; }
 
-        $resultat = $lignes->map(function ($ligne) use ($import, $initiales, $precedentes, $sources, $heures) {
+        // Le droit initial reste rattache a l'import parent meme sans ordre bancaire.
+        $personnels = $heures->groupBy('id_personnel')->map(fn($items) => $items->first()->personnel);
+        $sourcesCalcul = $sources->flatten(1)->filter(fn($h) => $personnels->has($h->id_personnel));
+        $sourcesCalcul->each(fn($h) => $h->setRelation('personnel', $personnels->get($h->id_personnel)));
+        $basesInitiales = $sourcesCalcul->isEmpty() ? collect() : (new PreparationVirementVacataire())->lignes($sourcesCalcul, $defaut);
+
+        $resultat = $lignes->map(function ($ligne) use ($import, $initiales, $precedentes, $sources, $heures, $basesInitiales) {
             $originale = $initiales->where('id_entite', $ligne['id_entite'])->where('id_personnel', $ligne['id_personnel'])->first();
             $mois = $import->mois_requete->format('Y-m');
             $base = collect($originale?->details ?? [])->firstWhere('mois', $mois);
             if (!$base && !$originale && ($sources->get($ligne['id_personnel'], collect())->contains('id_entite', $ligne['id_entite'])
                 || $heures->where('id_personnel', $ligne['id_personnel'])->where('id_entite', $ligne['id_entite'])->contains(fn($h) => $h->type_requete === 'presence_manuelle'))) {
-                $base = ['brut_fiscal' => 0, 'impot' => 0];
+                $theorique = $basesInitiales->first(fn($l) => $l['id_personnel'] === $ligne['id_personnel'] && $l['id_entite'] === $ligne['id_entite']);
+                $base = $theorique ? ['brut_fiscal' => $theorique['brut_fiscal'], 'impot' => $theorique['impot']] : ['brut_fiscal' => 0, 'impot' => 0];
             }
             if (!$base) { return null; }
             $autres = $precedentes->where('id_entite', $ligne['id_entite'])->where('id_personnel', $ligne['id_personnel']);
+            // Un ancien complement sans ordre initial pouvait deja inclure le droit initial.
+            if (!$originale && $autres->contains(fn($l) => !collect($l->details ?? [])->contains(fn($d) => !empty($d['base_initiale_isolee'])))) {
+                $base = ['brut_fiscal' => 0, 'impot' => 0];
+            }
             // Les frais deja retenus ne sont pas rembourses par une requete sur les heures.
             $couvertBrut = round($base['brut_fiscal'] + $autres->sum('brut_fiscal'), 2);
             $couvertImpot = round($base['impot'] + $autres->sum('impot'), 2);
@@ -65,7 +76,7 @@ class PaieImportVacataire
             $net = round($brut - $impot, 2);
             $detail = ['mois' => $mois, 'taux' => $ligne['details'][0]['taux'],
                 'brut_fiscal' => $brut, 'impot' => $impot, 'net_avant_frais' => $net,
-                'droit_revise' => $ligne['brut_fiscal'], 'deja_couvert' => $couvertBrut,
+                'droit_revise' => $ligne['brut_fiscal'], 'deja_couvert' => $couvertBrut, 'base_initiale_isolee' => true,
                 'corrections' => $heures->where('id_personnel', $ligne['id_personnel'])->where('id_entite', $ligne['id_entite'])
                     ->filter(fn($h) => $h->type_requete !== null)->map(fn($h) => [
                         'date' => $h->date_seance->format('Y-m-d'), 'type' => $h->libelle_type_requete,

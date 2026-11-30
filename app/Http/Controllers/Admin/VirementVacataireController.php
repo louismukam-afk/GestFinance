@@ -158,6 +158,11 @@ class VirementVacataireController extends Controller
                     }
                 })->lockForUpdate()->get();
             foreach ($ordresChevauchants as $ancienOrdre) {
+                if (!$source->estRequete() && $ancienOrdre->virement?->nature === 'requete'
+                    && (int) $ancienOrdre->virement->id_import_parent === (int) $source->id
+                    && collect($ancienOrdre->details ?? [])->contains(fn($d) => !empty($d['base_initiale_isolee']))) {
+                    continue;
+                }
                 $precedentes = HeureRealiseeEnseignant::where('id_biometrie_import', $ancienOrdre->id_biometrie_import)
                     ->where('id_personnel', $ancienOrdre->id_personnel)->where('id_entite', $ancienOrdre->id_entite)->lockForUpdate()->get();
                 $courantes = HeureRealiseeEnseignant::where('id_biometrie_import', $source->id)
