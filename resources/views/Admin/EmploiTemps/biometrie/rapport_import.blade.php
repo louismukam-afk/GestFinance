@@ -20,7 +20,7 @@
     <p><strong>Import #{{ $import->id }} - {{ $import->libelle }}</strong><br>
     Periode : {{ $import->date_debut->format('d/m/Y') }} au {{ $import->date_fin->format('d/m/Y') }}.
     Pointages : {{ $import->total_lignes }} ; non associes : {{ $import->total_non_associees }}.</p>
-    @if($import->estRequete())
+    @if($import->estRequete() && $rapport === 'discipline')
         <p class="muted">Plages modifiees par la requete. Les variations par plage sont des montants bruts calcules, avant plafonnement et impots ; elles ne constituent pas une preuve de paiement.</p>
         @forelse($corrections as $enseignant)
             <h2>{{ $enseignant['enseignant'] }}</h2>
@@ -65,29 +65,50 @@
             @endforeach
         @endforeach
     @else
+        @if($import->estRequete())
+        <p class="muted">Seules les plages corrigees par cette requete figurent dans le tableau. Le budget, le brut realise, la coupe et la sanction calculee concernent ces plages apres correction. La sanction effectivement retenue et le montant payable ne peuvent pas etre attribues par cours : ils sont calcules sur l'ensemble du mois et presentes dans le detail ci-dessous.</p>
+        @else
         <p class="muted">Montants en FCFA. La coupe correspond aux heures non realisees au taux de chaque plage. La sanction supplementaire est plafonnee au brut realise pour chaque enseignant et chaque mois. Le net est un montant a payer, et non une preuve de paiement.</p>
+        @endif
         @foreach($finances->chunk(25) as $lignes)
             <table>
-                <thead><tr><th>Enseignant</th><th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
+                <thead><tr><th>Enseignant</th>@if($import->estRequete())<th>Cours</th>@endif<th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
                 <tbody>
                     @foreach($lignes as $ligne)
-                        <tr><td>{{ $ligne['enseignant'] }}</td><td>{{ $ligne['mois'] }}</td>
+                        <tr><td>{{ $ligne['enseignant'] }}</td>@if($import->estRequete())<td>{{ $ligne['matiere'] }} (#{{ $ligne['id_cours'] }})</td>@endif<td>{{ $ligne['mois'] }}</td>
                             @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
-                                <td class="right">{{ number_format($ligne[$cle], 0, ',', ' ') }}</td>
+                                <td class="right">{{ $import->estRequete() && in_array($cle, ['sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total']) ? '—' : number_format($ligne[$cle], 0, ',', ' ') }}</td>
                             @endforeach
                         </tr>
                     @endforeach
                 </tbody>
                 @if($loop->last)
-                    <tfoot><tr><th colspan="2">TOTAL GENERAL</th>
+                    <tfoot><tr><th colspan="{{ $import->estRequete() ? 3 : 2 }}">TOTAL GENERAL</th>
                         @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
-                            <th class="right">{{ number_format($finances->sum($cle), 0, ',', ' ') }}</th>
+                            <th class="right">{{ $import->estRequete() && in_array($cle, ['sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total']) ? '—' : number_format($finances->sum($cle), 0, ',', ' ') }}</th>
                         @endforeach
                     </tr></tfoot>
                 @endif
             </table>
         @endforeach
+        @if($import->estRequete())
+        <h2>Detail des corrections et des complements</h2>
+        <p class="muted">La variation de sanction est calculee avant plafonnement : elle ne prouve pas qu'une retenue a ete prelevee ou remboursee. La variation des heures est exprimee en brut, avant impots. Le bulletin indique le complement reellement calcule et son statut.</p>
+        @forelse($corrections as $enseignant)
+            <h3>{{ $enseignant['enseignant'] }}</h3>
+            <table><thead><tr><th>Date / plage</th><th>Cours</th><th>Decision</th><th>Sanction avant / apres</th><th>Sanction levee calculee</th><th>Heures avant / apres</th><th>Heures reintegrees en brut</th></tr></thead><tbody>
+            @foreach($enseignant['corrections'] as $c)<tr><td>{{ $c['date'] }}<br>{{ $c['plage'] }}</td><td>{{ $c['matiere'] }}</td><td>{{ $c['type'] }}</td><td>{{ $c['sanction_avant'] === null ? 'Non disponible' : number_format($c['sanction_avant'], 2, ',', ' ') }} / {{ number_format($c['sanction_apres'], 2, ',', ' ') }}</td><td>{{ $c['sanction_levee'] === null ? 'Non disponible' : number_format($c['sanction_levee'], 2, ',', ' ') }}</td><td>{{ $c['heures_avant'] === null ? 'Non disponible' : number_format($c['heures_avant'], 2, ',', ' ') }} / {{ number_format($c['heures_apres'], 2, ',', ' ') }}</td><td>{{ $c['heures_montant'] === null ? 'Non disponible' : number_format($c['heures_montant'], 2, ',', ' ') }}</td></tr>@endforeach
+            </tbody></table>
+            @php($bulletin = $bulletins->get($enseignant['id_personnel']))
+            @if($bulletin)
+                <table><thead><tr><th>Entite</th><th>Statut</th><th>Complement brut fiscal</th><th>Impot</th><th>Frais</th><th>Net a payer</th></tr></thead><tbody>
+                @foreach($bulletin['entites'] as $ligne)<tr><td>{{ $ligne['entite_nom'] }}</td><td>{{ $ligne['valide'] ? 'Valide' : 'Provisoire' }}</td>@foreach(['brut_fiscal', 'impot', 'frais_transfert', 'net_a_payer'] as $cle)<td class="right">{{ number_format($ligne[$cle], 2, ',', ' ') }}</td>@endforeach</tr>@endforeach
+                </tbody></table><p><strong>Total net de la requete : {{ number_format($bulletin['net_a_payer'], 2, ',', ' ') }} FCFA</strong> ({{ $bulletin['statut'] }} ; provisoire avant frais, ordre valide sans preuve d'execution).</p>
+            @else<p>Aucun complement payable disponible dans le bulletin pour cette requete.</p>@endif
+        @empty<p>Aucune plage corrigee dans cette requete.</p>@endforelse
+        @else
         <p>Sanctions calculees non imputables faute de brut suffisant : <strong>{{ number_format($finances->sum('sanction_non_imputable'), 0, ',', ' ') }} FCFA</strong>.</p>
         <p><strong>Bilan :</strong> budget prevu {{ number_format($finances->sum('montant_prevu'), 0, ',', ' ') }} = net a payer {{ number_format($finances->sum('montant_total'), 0, ',', ' ') }} + coupes horaires {{ number_format($finances->sum('coupe_heures'), 0, ',', ' ') }} + sanctions retenues {{ number_format($finances->sum('sanction_retenue'), 0, ',', ' ') }} FCFA.</p>
+        @endif
     @endif
 </body></html>

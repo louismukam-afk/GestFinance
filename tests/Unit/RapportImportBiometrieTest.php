@@ -84,4 +84,37 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertEquals(6000, $rapport[0]['corrections'][1]['heures_montant']);
         $this->assertEquals(0, $rapport[0]['corrections'][1]['sanction_levee']);
     }
+
+    public function test_request_financial_table_contains_only_corrected_courses(): void
+    {
+        $corrigee = $this->heure(2, 2);
+        $corrigee->fill(['id_cours_enseignant' => 10, 'type_requete' => 'presence_manuelle',
+            'duree_avant_requete' => 0, 'montant_avant_requete' => 0, 'sanction_avant_requete' => 6000]);
+        $autreCours = $this->heure(3, 2);
+        $autreCours->fill(['id_cours_enseignant' => 11]);
+        $autreEnseignant = $this->heure(2, 2);
+        $autreEnseignant->fill(['id_personnel' => 2, 'id_cours_enseignant' => 12]);
+        $service = new RapportImportBiometrie();
+        $lignes = $service->financesRequete(collect([$corrigee, $autreCours, $autreEnseignant]));
+        $this->assertCount(1, $lignes);
+        $this->assertEquals(10, $lignes[0]['id_cours']);
+        $this->assertEquals(6000, $lignes[0]['montant_brut']);
+        $correction = $service->correctionsRequete(collect([$corrigee]))[0]['corrections'][0];
+        $this->assertEquals(6000, $correction['sanction_levee']);
+        $this->assertEquals(6000, $correction['heures_montant']);
+        $import = new \App\Models\BiometrieImport(['type_import' => 'requete', 'date_debut' => '2026-10-01', 'date_fin' => '2026-10-31']);
+        $import->id = 28;
+        $html = view('Admin.EmploiTemps.biometrie.rapport_import', [
+            'title' => 'Rapport financier', 'rapport' => 'financier', 'import' => $import,
+            'finances' => $lignes, 'corrections' => $service->correctionsRequete(collect([$corrigee])),
+            'bulletins' => collect(), 'groupes' => collect(),
+        ])->render();
+        $this->assertStringContainsString('Budget prevu', $html);
+        $this->assertStringContainsString('Sanction levee calculee', $html);
+        $this->assertStringContainsString('Heures reintegrees en brut', $html);
+        $this->assertStringContainsString('(#10)', $html);
+        $this->assertStringNotContainsString('(#11)', $html);
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->setPaper('a4', 'landscape')->output();
+        $this->assertStringStartsWith('%PDF-', $pdf);
+    }
 }

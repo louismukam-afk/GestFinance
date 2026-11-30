@@ -118,7 +118,7 @@ class BiometrieHeureController extends Controller
             'rapport' => $data['rapport'],
             'import' => $import,
             'groupes' => $data['rapport'] === 'discipline' ? $service->discipline($heures, $disciplines) : collect(),
-            'finances' => $data['rapport'] === 'financier' ? $service->finances($heures) : collect(),
+            'finances' => $data['rapport'] === 'financier' ? ($import->estRequete() ? $service->financesRequete($heures) : $service->finances($heures)) : collect(),
             'corrections' => $corrections,
             'bulletins' => $bulletins,
         ])->setPaper('a4', 'landscape')->stream('rapport_'.$data['rapport'].'_import_'.$import->id.'.pdf');

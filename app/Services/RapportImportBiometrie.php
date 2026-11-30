@@ -7,6 +7,18 @@ use Illuminate\Support\Collection;
 
 class RapportImportBiometrie
 {
+    public function financesRequete(Collection $heures): Collection
+    {
+        return $heures->whereNotNull('type_requete')
+            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->id_cours_enseignant.'|'.$h->date_seance->format('Y-m'))
+            ->map(function ($items) {
+                $ligne = $this->finances($items)->first();
+                $ligne['matiere'] = $items->first()->cours?->programme?->matiere?->nom_matiere ?? '-';
+                $ligne['id_cours'] = $items->first()->id_cours_enseignant;
+                return $ligne;
+            })->values();
+    }
+
     public function correctionsRequete(Collection $heures): Collection
     {
         return $heures->whereNotNull('type_requete')->groupBy('id_personnel')->map(function ($items) {
