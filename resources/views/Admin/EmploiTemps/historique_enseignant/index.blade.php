@@ -9,6 +9,11 @@
 <div class="col-sm-2" style="padding-top:25px"><button class="btn btn-primary">Consulter</button></div></form>
 @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
 @if($personnel)
+<h4>Sanctions dans les ordres valides</h4>
+<p>Ces montants proviennent des details archives des ordres. Le solde de sanction reporte est en cours d'integration et n'est pas encore disponible.</p>
+<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Import</th><th>Ordre</th><th>Mois</th><th>Entite</th><th>Sanction retenue</th></tr></thead><tbody>
+@forelse($retenues as $retenue)<tr><td>#{{ $retenue['import'] }}</td><td>#{{ $retenue['ordre'] }}</td><td>{{ $retenue['mois'] }}</td><td>{{ $retenue['entite'] }}</td><td>{{ $retenue['sanction'] === null ? 'Non archivee' : number_format($retenue['sanction'], 2, ',', ' ').' FCFA' }}</td></tr>@empty<tr><td colspan="5">Aucun detail de sanction archive pour cette selection.</td></tr>@endforelse
+</tbody></table></div>
 <p>Imports dont la periode chevauche la selection. Les documents couvrent chaque import entier.</p>
 <a class="btn btn-info" href="{{ route('historique_enseignant.synthese', $data) }}">Synthese des paiements</a>
 <div class="table-responsive" style="margin-top:15px"><table class="table table-bordered table-striped"><thead><tr><th>Import</th><th>Periode</th><th>Documents de {{ $personnel->nom }}</th></tr></thead><tbody>

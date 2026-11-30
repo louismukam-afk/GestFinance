@@ -39,7 +39,16 @@ class HistoriqueEnseignantController extends Controller
     {
         [$data, $personnel, $imports] = $this->selection($request);
         $archives = $personnel ? LigneVirementVacataire::where('id_personnel', $personnel->id)->whereIn('id_biometrie_import', $imports->pluck('id'))->pluck('id_biometrie_import')->all() : [];
-        return view('Admin.EmploiTemps.historique_enseignant.index', compact('data', 'personnel', 'imports', 'archives') + [
+        $retenues = $personnel ? LigneVirementVacataire::where('id_personnel', $personnel->id)
+            ->whereIn('id_biometrie_import', $imports->pluck('id'))->with('virement')->orderBy('id')->get()
+            ->flatMap(function ($ligne) {
+                return collect($ligne->details ?? [])->map(function ($detail) use ($ligne) {
+                    return ['import' => $ligne->id_biometrie_import, 'ordre' => $ligne->id_virement,
+                        'entite' => $ligne->virement?->entite_nom ?? '-', 'mois' => $detail['mois'] ?? '-',
+                        'sanction' => array_key_exists('sanction_retenue', $detail) ? (float) $detail['sanction_retenue'] : null];
+                });
+            })->values() : collect();
+        return view('Admin.EmploiTemps.historique_enseignant.index', compact('data', 'personnel', 'imports', 'archives', 'retenues') + [
             'title' => 'Historique par enseignant',
             'personnels' => personnel::where(function ($q) {
                 $q->whereHas('cours_enseignants')
