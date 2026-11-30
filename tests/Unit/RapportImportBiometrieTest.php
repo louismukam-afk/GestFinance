@@ -107,7 +107,7 @@ class RapportImportBiometrieTest extends TestCase
         $html = view('Admin.EmploiTemps.biometrie.rapport_import', [
             'title' => 'Rapport financier', 'rapport' => 'financier', 'import' => $import,
             'finances' => $lignes, 'corrections' => $service->correctionsRequete(collect([$corrigee])),
-            'bulletins' => collect(), 'groupes' => collect(),
+            'bulletins' => collect(), 'groupes' => collect(), 'restitutions' => $service->restitutionSanctions(collect([$corrigee])),
         ])->render();
         $this->assertStringContainsString('Budget prevu', $html);
         $this->assertStringContainsString('Sanction levee calculee', $html);
@@ -116,5 +116,20 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertStringNotContainsString('(#11)', $html);
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->setPaper('a4', 'landscape')->output();
         $this->assertStringStartsWith('%PDF-', $pdf);
+    }
+
+    public function test_request_restitution_total_excludes_other_monthly_earnings_and_confirmed_hours(): void
+    {
+        $travail = $this->heure(8, 8);
+        $corrigee = $this->heure(4, 4);
+        $corrigee->fill(['type_requete' => 'presence_manuelle', 'duree_avant_requete' => 0,
+            'montant_avant_requete' => 0, 'sanction_avant_requete' => 12000]);
+        $ligne = (new RapportImportBiometrie())->restitutionSanctions(collect([$travail, $corrigee]))->first();
+        $this->assertEquals(12000, $ligne['restitution']);
+        $this->assertEquals(12000, $ligne['heures']);
+        $this->assertNotEquals(36000, $ligne['restitution']);
+        $sansBrut = (new RapportImportBiometrie())->restitutionSanctions(collect([$corrigee]))->first();
+        $this->assertEquals(0, $sansBrut['restitution']);
+        $this->assertEquals(12000, $sansBrut['heures']);
     }
 }

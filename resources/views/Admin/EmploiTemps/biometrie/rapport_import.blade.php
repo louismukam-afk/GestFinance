@@ -82,7 +82,7 @@
                         </tr>
                     @endforeach
                 </tbody>
-                @if($loop->last)
+                @if($loop->last && !$import->estRequete())
                     <tfoot><tr><th colspan="{{ $import->estRequete() ? 3 : 2 }}">TOTAL GENERAL</th>
                         @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
                             <th class="right">{{ $import->estRequete() && in_array($cle, ['sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total']) ? '—' : number_format($finances->sum($cle), 0, ',', ' ') }}</th>
@@ -94,6 +94,11 @@
         @if($import->estRequete())
         <h2>Detail des corrections et des complements</h2>
         <p class="muted">La variation de sanction est calculee avant plafonnement : elle ne prouve pas qu'une retenue a ete prelevee ou remboursee. La variation des heures est exprimee en brut, avant impots. Le bulletin indique le complement reellement calcule et son statut.</p>
+        <h3>Montants de sanction a restituer - estimation</h3>
+        <p class="muted">La restitution estimee compare les sanctions imputables avant et apres correction sur l'ensemble du mois de l'enseignant. Elle doit etre rapprochee des ordres valides ; elle ne prouve pas qu'une somme a deja ete retenue. Les heures confirmees sont affichees separement et ne sont pas comprises dans ce total.</p>
+        <table><thead><tr><th>Enseignant</th><th>Mois</th><th>Sanction a restituer (brut estime)</th><th>Heures confirmees (variation brute)</th></tr></thead><tbody>
+        @forelse($restitutions as $restitution)<tr><td>{{ $restitution['enseignant'] }}</td><td>{{ $restitution['mois'] }}</td><td class="right">{{ $restitution['restitution'] === null ? 'Non disponible' : number_format($restitution['restitution'], 2, ',', ' ') }}</td><td class="right">{{ $restitution['heures'] === null ? 'Non disponible' : number_format($restitution['heures'], 2, ',', ' ') }}</td></tr>@empty<tr><td colspan="4">Aucune correction.</td></tr>@endforelse
+        </tbody><tfoot><tr><th colspan="2">Total sanctions a restituer</th><th class="right">{{ $restitutions->contains(fn($r) => $r['restitution'] === null) ? 'Incomplet' : number_format($restitutions->sum('restitution'), 2, ',', ' ') }}</th><th class="right">{{ $restitutions->contains(fn($r) => $r['heures'] === null) ? 'Incomplet' : number_format($restitutions->sum('heures'), 2, ',', ' ') }}</th></tr></tfoot></table>
         @forelse($corrections as $enseignant)
             <h3>{{ $enseignant['enseignant'] }}</h3>
             <table><thead><tr><th>Date / plage</th><th>Cours</th><th>Decision</th><th>Sanction avant / apres</th><th>Sanction levee calculee</th><th>Heures avant / apres</th><th>Heures reintegrees en brut</th></tr></thead><tbody>
@@ -101,6 +106,7 @@
             </tbody></table>
             @php($bulletin = $bulletins->get($enseignant['id_personnel']))
             @if($bulletin)
+                <p class="muted">Le bulletin ci-dessous est le solde de paie calcule pour la requete. Il peut inclure des montants du mois qui ne figurent pas dans les corrections lorsqu'aucun ordre initial n'est archive ; il ne correspond donc pas necessairement au total des sanctions a restituer.</p>
                 <table><thead><tr><th>Entite</th><th>Statut</th><th>Complement brut fiscal</th><th>Impot</th><th>Frais</th><th>Net a payer</th></tr></thead><tbody>
                 @foreach($bulletin['entites'] as $ligne)<tr><td>{{ $ligne['entite_nom'] }}</td><td>{{ $ligne['valide'] ? 'Valide' : 'Provisoire' }}</td>@foreach(['brut_fiscal', 'impot', 'frais_transfert', 'net_a_payer'] as $cle)<td class="right">{{ number_format($ligne[$cle], 2, ',', ' ') }}</td>@endforeach</tr>@endforeach
                 </tbody></table><p><strong>Total net de la requete : {{ number_format($bulletin['net_a_payer'], 2, ',', ' ') }} FCFA</strong> ({{ $bulletin['statut'] }} ; provisoire avant frais, ordre valide sans preuve d'execution).</p>

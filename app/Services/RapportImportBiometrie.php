@@ -7,6 +7,30 @@ use Illuminate\Support\Collection;
 
 class RapportImportBiometrie
 {
+    public function restitutionSanctions(Collection $heures): Collection
+    {
+        $personnels = $heures->whereNotNull('type_requete')->pluck('id_personnel')->unique();
+        return $heures->whereIn('id_personnel', $personnels)
+            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->date_seance->format('Y-m'))
+            ->map(function ($items) {
+                $corrections = $items->whereNotNull('type_requete');
+                if ($corrections->isEmpty()) { return null; }
+                $incomplet = $corrections->contains(fn($h) => $h->montant_avant_requete === null || $h->sanction_avant_requete === null);
+                if ($incomplet) {
+                    return ['id_personnel' => $items->first()->id_personnel, 'enseignant' => $items->first()->personnel->nom ?? '-',
+                        'mois' => $items->first()->date_seance->format('Y-m'), 'restitution' => null, 'heures' => null];
+                }
+                $brutAvant = $items->sum(fn($h) => $h->type_requete !== null ? $h->montant_avant_requete : $h->montant_total);
+                $sanctionAvant = $items->sum(fn($h) => $h->type_requete !== null ? $h->sanction_avant_requete : ($h->sanction_annulee ? 0 : max($h->duree_prevue - $h->duree_realisee, 0) * $h->montant_taux));
+                $brutApres = $items->sum('montant_total');
+                $sanctionApres = $items->sum(fn($h) => $h->sanction_annulee ? 0 : max($h->duree_prevue - $h->duree_realisee, 0) * $h->montant_taux);
+                return ['id_personnel' => $items->first()->id_personnel, 'enseignant' => $items->first()->personnel->nom ?? '-',
+                    'mois' => $items->first()->date_seance->format('Y-m'),
+                    'restitution' => round(min($sanctionAvant, $brutAvant) - min($sanctionApres, $brutApres), 2),
+                    'heures' => round($corrections->sum(fn($h) => $h->montant_total - $h->montant_avant_requete), 2)];
+            })->filter()->values();
+    }
+
     public function financesRequete(Collection $heures): Collection
     {
         return $heures->whereNotNull('type_requete')
