@@ -1,47 +1,32 @@
 <p><strong>Période des séances : {{ $debut->format('d/m/Y') }} au {{ $fin->format('d/m/Y') }}</strong>. Montants en FCFA.</p>
 <p>Ce rapport concerne les cours enseignants. Les données des permanents hors cours ne sont pas incluses. Les ordres validés sont des archives : ils ne prouvent ni l'exécution bancaire ni le versement de l'impôt au Trésor.</p>
+<p>Les impôts et frais de virement ci-dessous proviennent des ordres validés entièrement compris dans la période. Les ordres partiellement compris sont signalés dans l'entité concernée et exclus de ces montants.</p>
 
-<h3>1. Prévisions selon les emplois du temps enregistrés</h3>
-<p>Estimation calculée à partir des emplois et taux actuellement enregistrés, y compris les emplois non consolidés. Ce n'est pas une archive historique de l'emploi du temps ; les cours transversaux identiques sont comptés une seule fois. Les changements ultérieurs d'emploi ou de taux peuvent modifier ce total.</p>
-@include('Admin.EmploiTemps.rapport_paie_periode.ventilation', ['titre' => 'Prévisions par formation', 'lignes' => $emplois, 'colonnes' => ['prevu' => 'Prévu indicatif']])
-<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité</th><th>Spécialité</th><th>Séances prévues</th><th>Montant prévu indicatif</th><th>Séances sans taux</th></tr></thead><tbody>
-@forelse($emplois as $r)<tr><td>{{ $r['entite'] }}</td><td>{{ $r['specialite'] }}</td><td class="montant">{{ $r['seances'] }}</td><td class="montant">{{ number_format($r['prevu'], 2, ',', ' ') }}</td><td class="montant">{{ $r['sans_taux'] }}</td></tr>
-@empty<tr><td colspan="5">Aucun emploi du temps trouvé sur cette période.</td></tr>@endforelse
-</tbody><tfoot><tr><th colspan="3">Total indicatif</th><th class="montant">{{ number_format($emplois->sum('prevu'), 2, ',', ' ') }}</th><th class="montant">{{ $emplois->sum('sans_taux') }}</th></tr></tfoot></table></div>
+@php
+    $entitesRapport = collect()->concat($emplois)->concat($consolidations)->concat($sansOrdre)->concat($requetesSansOrdre)->concat($banque)
+        ->map(fn($r) => ['id' => $r['entite_id'], 'nom' => $r['entite']])
+        ->concat($partiels->map(fn($ordre) => ['id' => $ordre->id_entite, 'nom' => $ordre->entite_nom]))
+        ->unique('id')->sortBy('nom')->values();
+@endphp
 
-<h3>2. Séances des enseignants ayant un ordre validé</h3>
-<p>Pour chaque enseignant, entité, import d'origine et mois, les séances retenues proviennent de la dernière version ayant donné lieu à un ordre validé, y compris un dossier de requête. Un enseignant peut figurer dans plusieurs imports d'origine : chacun est considéré séparément. Une version révisée remplace la version précédente de son import : leurs séances ne sont pas additionnées. Un ordre chevauchant la période permet de retenir les séances comprises dans celle-ci, même si son montant est exclu des totaux bancaires ci-dessous. Le réalisé est le montant brut des séances, avant fiscalité et ajustements ; il ne correspond pas nécessairement au net de l'ordre. La coupe horaire correspond au prévu moins le réalisé ; la sanction calculée est théorique, avant plafonnement.</p>
-@include('Admin.EmploiTemps.rapport_paie_periode.ventilation', ['titre' => 'Séances avec ordre par formation', 'lignes' => $consolidations, 'colonnes' => ['prevu' => 'Prévu', 'realise' => 'Réalisé brut', 'coupe' => 'Coupe horaire', 'sanction_calculee' => 'Sanction calculée']])
-<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité</th><th>Import / origine</th><th>Spécialité</th><th>Séances</th><th>Prévu</th><th>Réalisé brut</th><th>Coupe horaire</th><th>Sanction calculée</th></tr></thead><tbody>
-@forelse($consolidations as $r)<tr><td>{{ $r['entite'] }}</td><td>#{{ $r['import'] }}@if($r['parent'])<br>Requête de #{{ $r['parent'] }}@endif</td><td>{{ $r['specialite'] }}</td><td class="montant">{{ $r['seances'] }}</td>@foreach(['prevu','realise','coupe','sanction_calculee'] as $col)<td class="montant">{{ number_format($r[$col], 2, ',', ' ') }}</td>@endforeach</tr>
-@empty<tr><td colspan="8">Aucune séance correspondant à un ordre validé dans cette période.</td></tr>@endforelse
-</tbody><tfoot><tr><th colspan="3">Total des séances retenues</th><th class="montant">{{ $consolidations->sum('seances') }}</th>@foreach(['prevu','realise','coupe','sanction_calculee'] as $col)<th class="montant">{{ number_format($consolidations->sum($col), 2, ',', ' ') }}</th>@endforeach</tr></tfoot></table></div>
+<h3>Impôts et frais de virement par entité</h3>
+<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité</th><th>Impôt archivé</th><th>Frais de virement archivés</th><th>Net des ordres inclus</th></tr></thead><tbody>
+@forelse($entitesRapport as $entiteRapport)
+    @php($ordresEntite = $banque->where('entite_id', $entiteRapport['id']))
+    <tr><td>{{ $entiteRapport['nom'] }}</td>
+    @if($ordresEntite->isEmpty())<td colspan="3">Aucun ordre entièrement inclus dans la période</td>
+    @else<td class="montant">{{ number_format($ordresEntite->sum('impot'), 2, ',', ' ') }}</td><td class="montant">{{ number_format($ordresEntite->sum('frais'), 2, ',', ' ') }}</td><td class="montant">{{ number_format($ordresEntite->sum('net'), 2, ',', ' ') }}</td>@endif</tr>
+@empty<tr><td colspan="4">Aucune donnée sur cette période.</td></tr>@endforelse
+</tbody><tfoot><tr><th>Total des ordres inclus</th><th class="montant">{{ number_format($banque->sum('impot'), 2, ',', ' ') }}</th><th class="montant">{{ number_format($banque->sum('frais'), 2, ',', ' ') }}</th><th class="montant">{{ number_format($banque->sum('net'), 2, ',', ' ') }}</th></tr></tfoot></table></div>
 
-<h3>3. Imports initiaux : séances sans ordre validé</h3>
-<p>Ces séances concernent les enseignants et entités sans ordre validé pour l'import d'origine sur les dates considérées. Un ordre lié à une requête de cet import est également pris en compte. Les montants sont des valeurs brutes des séances, pas des montants nets à virer ; ils sont exclus du réalisé de la section 2.</p>
-@include('Admin.EmploiTemps.rapport_paie_periode.ventilation', ['titre' => 'Séances sans ordre par formation', 'lignes' => $sansOrdre, 'colonnes' => ['prevu' => 'Prévu', 'realise' => 'Réalisé brut', 'coupe' => 'Coupe horaire', 'sanction_calculee' => 'Sanction calculée']])
-<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité</th><th>Import initial</th><th>Spécialité</th><th>Séances</th><th>Prévu</th><th>Réalisé brut sans ordre</th><th>Coupe horaire</th><th>Sanction calculée</th></tr></thead><tbody>
-@forelse($sansOrdre as $r)<tr><td>{{ $r['entite'] }}</td><td>#{{ $r['import'] }}</td><td>{{ $r['specialite'] }}</td><td class="montant">{{ $r['seances'] }}</td>@foreach(['prevu','realise','coupe','sanction_calculee'] as $col)<td class="montant">{{ number_format($r[$col], 2, ',', ' ') }}</td>@endforeach</tr>
-@empty<tr><td colspan="8">Aucune séance initiale sans ordre validé.</td></tr>@endforelse
-</tbody><tfoot><tr><th colspan="3">Total des séances sans ordre</th><th class="montant">{{ $sansOrdre->sum('seances') }}</th>@foreach(['prevu','realise','coupe','sanction_calculee'] as $col)<th class="montant">{{ number_format($sansOrdre->sum($col), 2, ',', ' ') }}</th>@endforeach</tr></tfoot></table></div>
-
-<h3>4. Dossiers de requête sans ordre validé</h3>
-<p>Ces dossiers présentent des copies révisées de séances. Les montants ci-dessous ne sont ni des compléments à payer ni des montants additionnels aux autres tableaux ; ils servent à repérer les dossiers dont les enseignants et entités n'ont pas encore d'ordre pour la requête. Le montant éventuel du complément dépend des droits déjà couverts et du calcul de la paie.</p>
-<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité</th><th>Requête / origine</th><th>Spécialité</th><th>Séances copiées</th><th>Réalisé brut révisé</th></tr></thead><tbody>
-@forelse($requetesSansOrdre as $r)<tr><td>{{ $r['entite'] }}</td><td>#{{ $r['import'] }} / origine #{{ $r['parent'] }}</td><td>{{ $r['specialite'] }}</td><td class="montant">{{ $r['seances'] }}</td><td class="montant">{{ number_format($r['realise'], 2, ',', ' ') }}</td></tr>
-@empty<tr><td colspan="5">Aucune séance de requête sans ordre validé.</td></tr>@endforelse
-</tbody></table></div>
-
-<h3>5. Ordres validés - montants archivés</h3>
-<p>Les montants reprennent les ordres dont toute la période est comprise dans la sélection ; les compléments de requête apparaissent séparément. Une ligne est affectée à une formation seulement si toutes les séances disponibles pour l'enseignant et l'entité dans l'import présentent les mêmes cycle, filière, niveau et spécialité renseignés. Sinon, elle est indiquée « Non ventilé ». Les impôts sont ceux de l'ordre, pas une preuve de paiement fiscal ; le net est le montant de l'ordre après frais et arrondi, pas une preuve d'exécution bancaire.</p>
-@include('Admin.EmploiTemps.rapport_paie_periode.ventilation', ['titre' => 'Ordres par formation', 'lignes' => $banque, 'colonnes' => ['brut' => 'Brut fiscal', 'sanction_retenue' => 'Sanction retenue', 'impot' => 'Impôt', 'frais' => 'Frais', 'net' => 'Net ordre']])
-<div class="table-responsive"><table class="table table-bordered table-striped"><thead><tr><th>Entité / banque</th><th>Import / ordre</th><th>Spécialité</th><th>Bénéficiaires</th><th>Brut fiscal</th><th>Sanction retenue archivée</th><th>Impôt archivé</th><th>Frais</th><th>Net ordre</th></tr></thead><tbody>
-@forelse($banque as $r)<tr><td>{{ $r['entite'] }}<br>{{ $r['banque'] }}</td><td>#{{ $r['import'] }} / OV-{{ $r['ordre'] }}<br>{{ $r['nature'] === 'requete' ? 'Requête - initial #'.$r['parent'] : 'Initial' }}</td><td>{{ $r['specialite'] }}</td><td class="montant">{{ $r['enseignants'] }}</td><td class="montant">{{ number_format($r['brut'], 2, ',', ' ') }}</td><td class="montant">{{ $r['sanction_retenue'] === null ? 'Non disponible' : number_format($r['sanction_retenue'], 2, ',', ' ') }}</td><td class="montant">{{ number_format($r['impot'], 2, ',', ' ') }}</td><td class="montant">{{ number_format($r['frais'], 2, ',', ' ') }}</td><td class="montant">{{ number_format($r['net'], 2, ',', ' ') }}</td></tr>
-@empty<tr><td colspan="9">Aucun ordre entièrement compris dans cette période.</td></tr>@endforelse
-</tbody><tfoot><tr><th colspan="4">Total des ordres inclus</th><th class="montant">{{ number_format($banque->sum('brut'), 2, ',', ' ') }}</th><th class="montant">{{ $banque->contains(fn($r) => $r['sanction_retenue'] === null) ? 'Incomplet' : number_format($banque->sum('sanction_retenue'), 2, ',', ' ') }}</th><th class="montant">{{ number_format($banque->sum('impot'), 2, ',', ' ') }}</th><th class="montant">{{ number_format($banque->sum('frais'), 2, ',', ' ') }}</th><th class="montant">{{ number_format($banque->sum('net'), 2, ',', ' ') }}</th></tr></tfoot></table></div>
-
-@if($partiels->isNotEmpty())
-<h3>6. Ordres chevauchant partiellement la période</h3>
-<p>Ces ordres sont exclus des totaux de la section 5 : leurs archives ne permettent pas de répartir avec certitude tous les montants sur une période partielle.</p>
-<ul>@foreach($partiels as $ordre)<li>OV-{{ $ordre->id }}, import #{{ $ordre->id_biometrie_import }}, {{ $ordre->entite_nom }} : {{ $ordre->date_debut->format('d/m/Y') }} au {{ $ordre->date_fin->format('d/m/Y') }}</li>@endforeach</ul>
-@endif
+@foreach($entitesRapport as $entiteRapport)
+    <h2 class="rapport-entite">Entité : {{ $entiteRapport['nom'] }}</h2>
+    @include('Admin.EmploiTemps.rapport_paie_periode.entite', [
+        'emplois' => $emplois->where('entite_id', $entiteRapport['id']),
+        'consolidations' => $consolidations->where('entite_id', $entiteRapport['id']),
+        'sansOrdre' => $sansOrdre->where('entite_id', $entiteRapport['id']),
+        'requetesSansOrdre' => $requetesSansOrdre->where('entite_id', $entiteRapport['id']),
+        'banque' => $banque->where('entite_id', $entiteRapport['id']),
+        'partiels' => $partiels->where('id_entite', $entiteRapport['id']),
+    ])
+@endforeach
