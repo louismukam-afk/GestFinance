@@ -21,6 +21,8 @@
 <tr><td>#{{ $import->id }} - {{ $import->libelle }}</td><td>{{ $import->date_debut->format('d/m/Y') }} - {{ $import->date_fin->format('d/m/Y') }}</td><td>
 @if($import->pointages_personnel_count)<a class="btn btn-default btn-sm" target="_blank" href="{{ route('historique_enseignant.pointages', ['import' => $import->id, 'id_personnel' => $personnel->id]) }}">Pointages</a>@endif
 @if($import->heures_personnel_count)
+<a class="btn btn-default btn-sm" target="_blank" rel="noopener" href="{{ route('biometrie_heures.pdf', ['id_biometrie_import' => $import->id, 'id_personnel' => $personnel->id, 'tableau' => 'detail']) }}">Détail des heures</a>
+<a class="btn btn-default btn-sm" target="_blank" rel="noopener" href="{{ route('biometrie_heures.pdf', ['id_biometrie_import' => $import->id, 'id_personnel' => $personnel->id, 'tableau' => 'totaux']) }}">Rapport global</a>
 <a class="btn btn-default btn-sm" target="_blank" href="{{ route('biometrie_heures.rapport_import', ['import' => $import->id, 'rapport' => 'discipline', 'id_personnel' => $personnel->id]) }}">Discipline</a>
 <a class="btn btn-default btn-sm" target="_blank" href="{{ route('biometrie_heures.rapport_import', ['import' => $import->id, 'rapport' => 'financier', 'id_personnel' => $personnel->id]) }}">Impact paie</a>@endif
 @if($import->heures_personnel_count || in_array($import->id, $archives))<a class="btn btn-primary btn-sm" target="_blank" href="{{ route('bulletins_vacataires.pdf', ['import' => $import->id, 'id_personnel' => $personnel->id]) }}">Bulletin de paie</a>@endif

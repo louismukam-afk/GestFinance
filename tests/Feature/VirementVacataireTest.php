@@ -517,6 +517,36 @@ class VirementVacataireTest extends TestCase
         $this->assertEquals(20700, (new \App\Services\DecompteHeuresEnseignant())->totaux(collect([$heure]))->first()['montant_total']);
     }
 
+    public function test_historique_propose_details_et_global_limites_a_enseignant(): void
+    {
+        $this->preparerCoursManuel();
+        $autre = personnel::create(['nom' => 'Autre enseignant', 'niveau_etude' => '002', 'id_banque' => 1]);
+        $copie = $this->import->heures_realisees()->first()->replicate();
+        $copie->id_personnel = $autre->id;
+        $copie->id_seance_cours = 2;
+        $copie->save();
+        $request = new Request(['id_personnel' => $this->personnel->id, 'date_debut' => '2026-09-28', 'date_fin' => '2026-10-31']);
+        $html = (new \App\Http\Controllers\Admin\HistoriqueEnseignantController())->index($request)->render();
+        foreach (['detail' => 'Détail des heures', 'totaux' => 'Rapport global'] as $tableau => $libelle) {
+            $url = route('biometrie_heures.pdf', ['id_biometrie_import' => $this->import->id,
+                'id_personnel' => $this->personnel->id, 'tableau' => $tableau]);
+            $this->assertStringContainsString(htmlspecialchars($url, ENT_QUOTES, 'UTF-8'), $html);
+            $this->assertStringContainsString($libelle, $html);
+        }
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->andReturnSelf();
+        $pdf->shouldReceive('stream')->once()->andReturn(response('pdf'));
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()
+            ->withArgs(function ($vue, $data) {
+                return $vue === 'Admin.EmploiTemps.biometrie.pdf'
+                    && $data['heures']->pluck('id_personnel')->unique()->values()->all() === [$this->personnel->id];
+            })->andReturn($pdf);
+        $resultat = (new \App\Http\Controllers\Admin\BiometrieHeureController())->exportPdf(new Request([
+            'id_biometrie_import' => $this->import->id, 'id_personnel' => $this->personnel->id, 'tableau' => 'detail',
+        ]));
+        $this->assertSame('pdf', $resultat->getContent());
+    }
+
     public function test_consolidation_retard_cinq_et_six_minutes(): void
     {
         $this->preparerCoursManuel();
@@ -690,9 +720,14 @@ class VirementVacataireTest extends TestCase
         $copie = $source->replicate();
         $copie->id_biometrie_import = $globale->id;
         $copie->save();
+        $nonConcerne = $source->replicate();
+        $nonConcerne->fill(['id_biometrie_import' => $globale->id, 'id_personnel' => 999,
+            'id_seance_cours' => 99, 'type_requete' => 'presence_manuelle']);
+        $nonConcerne->save();
         $heures = $globale->heures_realisees()->get();
         $filtrees = (new \App\Services\RapportImportBiometrie())->heuresPourRapport($heures, $globale);
         $this->assertCount(1, $filtrees->whereNotNull('type_requete'));
+        $this->assertSame([$this->personnel->id], $filtrees->pluck('id_personnel')->unique()->values()->all());
         $this->assertSame('presence_manuelle', $filtrees->first()->type_requete);
     }
 

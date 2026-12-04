@@ -121,7 +121,8 @@ class BiometrieHeureController extends Controller
         $corrections = $import->estRequete()
             ? $service->correctionsRequete($heures) : collect();
         $bulletins = $corrections->isNotEmpty()
-            ? (new \App\Services\BulletinsVacataires())->pourImport($import, isset($data['id_personnel']) ? (int) $data['id_personnel'] : null)->keyBy('id_personnel')
+            ? (new \App\Services\BulletinsVacataires())->pourImport($import, isset($data['id_personnel']) ? (int) $data['id_personnel'] : null)
+                ->whereIn('id_personnel', $corrections->pluck('id_personnel'))->keyBy('id_personnel')
             : collect();
 
         return Pdf::loadView('Admin.EmploiTemps.biometrie.rapport_import', [
