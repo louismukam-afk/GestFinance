@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\BiometrieImport;
+use App\Models\HeureRealiseeEnseignant;
+use App\Models\LigneVirementVacataire;
+use App\Services\PaieImportVacataire;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +14,44 @@ use Illuminate\Validation\ValidationException;
 
 class RequeteVacataireController extends Controller
 {
+    public function supprimerCorrection(BiometrieImport $requete, HeureRealiseeEnseignant $heure)
+    {
+        DB::transaction(function () use ($requete, $heure) {
+            $dossier = BiometrieImport::whereKey($requete->id)->lockForUpdate()->firstOrFail();
+            abort_unless($dossier->estRequete(), 404);
+            abort_if($dossier->requeteRegroupee(), 422, 'Ce dossier a ete regroupe et ne peut plus etre modifie.');
+            $correction = $dossier->heures_realisees()->whereNotNull('type_requete')->lockForUpdate()->findOrFail($heure->id);
+            if (LigneVirementVacataire::where('id_biometrie_import', $dossier->id)
+                ->where('id_personnel', $correction->id_personnel)->exists()) {
+                throw ValidationException::withMessages(['requete' => 'Cet enseignant figure deja dans un ordre valide pour ce dossier.']);
+            }
+            $personnelId = $correction->id_personnel;
+            $autres = $dossier->heures_realisees()->where('id_personnel', $personnelId)
+                ->whereNotNull('type_requete')->where('id', '!=', $correction->id)->exists();
+            if (!$autres) {
+                // Sans correction, aucune copie mensuelle ne doit rester dans le dossier.
+                $dossier->heures_realisees()->where('id_personnel', $personnelId)->delete();
+            } else {
+                $reference = (new PaieImportVacataire())->heuresReferenceAvantRequete($dossier, $personnelId)
+                    ->first(fn($h) => $h->id_seance_cours == $correction->id_seance_cours
+                        && $h->date_seance->isSameDay($correction->date_seance)
+                        && $h->heure_debut_prevue === $correction->heure_debut_prevue);
+                if ($reference) {
+                    $correction->fill(collect($reference->getAttributes())->except(['id', 'id_biometrie_import', 'created_at', 'updated_at'])->all());
+                    $correction->fill(['type_requete' => null, 'duree_avant_requete' => null,
+                        'montant_avant_requete' => null, 'sanction_avant_requete' => null]);
+                    $correction->save();
+                } else {
+                    $correction->delete();
+                }
+            }
+            $total = $dossier->heures_realisees()->count();
+            $dossier->update(['total_lignes' => $total, 'total_consolidees' => $total]);
+        });
+        return redirect()->route('biometrie_heures.requetes.index', ['id_import_parent' => $requete->id_import_parent])
+            ->with('success', 'La correction a ete supprimee pour cette seance.');
+    }
+
     public function index(Request $request)
     {
         $request->validate(['id_import_parent' => 'nullable|integer|min:1']);

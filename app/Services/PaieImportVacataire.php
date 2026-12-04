@@ -128,6 +128,11 @@ class PaieImportVacataire
     {
         $courantes = $requete->heures_realisees()->where('id_personnel', $personnel)->get();
         if ($courantes->isNotEmpty()) { return $courantes; }
+        return $this->heuresReferenceAvantRequete($requete, $personnel);
+    }
+
+    public function heuresReferenceAvantRequete(BiometrieImport $requete, int $personnel): Collection
+    {
         $precedent = VirementVacataire::where('nature', 'requete')->where('id_import_parent', $requete->id_import_parent)
             ->whereDate('mois_requete', $requete->mois_requete)->where('id_biometrie_import', '!=', $requete->id)
             ->whereHas('lignes', fn($q) => $q->where('id_personnel', $personnel))

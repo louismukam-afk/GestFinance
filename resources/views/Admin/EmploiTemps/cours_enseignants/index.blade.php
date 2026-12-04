@@ -29,6 +29,10 @@
         </div>
     </form>
 
+    <div class="form-group" style="max-width:420px">
+        <label for="rechercheEnseignant">Rechercher un enseignant</label>
+        <input id="rechercheEnseignant" type="search" class="form-control" placeholder="Saisissez un nom" autocomplete="off">
+    </div>
     <div class="table-responsive">
         <table class="table table-bordered table-striped">
             <thead class="table-dark">
@@ -41,7 +45,7 @@
                     @php
                         $realise = $item->seances->where('statut', 'realise')->sum('duree_heures');
                     @endphp
-                    <tr>
+                    <tr class="cours-enseignant" data-enseignant="{{ $item->personnel->nom ?? '' }}">
                         <td>{{ $item->personnel->nom ?? '-' }}<br><small>{{ $item->personnel->type_personnel ?? '-' }}</small></td>
                         <td>{{ $item->programme->matiere->nom_matiere ?? '-' }}</td>
                         <td>{{ $item->programme->specialite->nom_specialite ?? '-' }} / {{ $item->programme->niveau->nom_niveau ?? '-' }}</td>
@@ -64,10 +68,32 @@
                 @empty
                     <tr><td colspan="11" class="text-center text-muted">Aucun cours programme.</td></tr>
                 @endforelse
+                <tr id="aucunEnseignant" style="display:none"><td colspan="11" class="text-center text-muted">Aucun enseignant ne correspond à cette recherche.</td></tr>
             </tbody>
         </table>
     </div>
 </div>
+@endsection
+
+@section('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const champ = document.getElementById('rechercheEnseignant');
+    const lignes = document.querySelectorAll('.cours-enseignant');
+    const message = document.getElementById('aucunEnseignant');
+    const normaliser = texte => texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().trim();
+    champ.addEventListener('input', function () {
+        const recherche = normaliser(champ.value);
+        let nombre = 0;
+        lignes.forEach(function (ligne) {
+            const visible = normaliser(ligne.dataset.enseignant || '').includes(recherche);
+            ligne.style.display = visible ? '' : 'none';
+            if (visible) nombre++;
+        });
+        message.style.display = recherche !== '' && nombre === 0 ? '' : 'none';
+    });
+});
+</script>
 @endsection
 
 @section('breadcrumb')

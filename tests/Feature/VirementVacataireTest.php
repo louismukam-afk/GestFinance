@@ -1079,6 +1079,8 @@ class VirementVacataireTest extends TestCase
         $requete = $this->nouvelleRequete();
         $this->saisirHeures($requete, '14:00', 'lever');
         $correction = $requete->heures_realisees()->whereNotNull('type_requete')->firstOrFail();
+        $correction->created_at = \Carbon\Carbon::parse('2026-11-15 14:35:00');
+        $correction->save();
         $controller = new \App\Http\Controllers\Admin\RequeteVacataireController();
         $request = new Request(['id_import_parent' => $parent->id]);
         $this->app->instance('request', $request);
@@ -1086,6 +1088,9 @@ class VirementVacataireTest extends TestCase
         $this->assertCount(1, $data['requetes']);
         $this->assertSame($requete->id, $data['requetes']->first()->id);
         $this->assertStringContainsString('Modifier', $controller->index($request)->render());
+        $this->assertStringContainsString('Date de saisie', $controller->index($request)->render());
+        $this->assertStringContainsString('15/11/2026 14:35', $controller->index($request)->render());
+        $this->assertStringContainsString('01/10/2026', $controller->index($request)->render());
         $controller->update(new Request(['motif_requete' => 'Certificat medical verifie']), $requete);
         $this->assertSame('Certificat medical verifie', $requete->fresh()->motif_requete);
         $view = (new \App\Http\Controllers\Admin\BiometrieHeureController())->manualCreate(new Request([
@@ -1105,6 +1110,53 @@ class VirementVacataireTest extends TestCase
         catch (ValidationException $e) { $this->assertArrayHasKey('motif_requete', $e->errors()); }
         try { $this->saisirHeures($requete, '14:00', 'lever'); $this->fail('Correction deja payee'); }
         catch (ValidationException $e) { $this->assertArrayHasKey('import', $e->errors()); }
+    }
+
+    public function test_suppression_correction_retablit_la_seance_et_preserve_les_autres(): void
+    {
+        $reference = $this->import->heures_realisees()->first();
+        $seconde = $reference->replicate();
+        $seconde->id_seance_cours = 2;
+        $seconde->date_seance = '2026-10-08';
+        $seconde->save();
+        $requete = $this->nouvelleRequete();
+        foreach ([$reference, $seconde] as $h) {
+            $copie = $h->replicate();
+            $copie->fill(['id_biometrie_import' => $requete->id, 'type_requete' => 'absence_justifiee',
+                'sanction_annulee' => true, 'sanction_avant_requete' => 6000]);
+            $copie->save();
+        }
+        $controller = new \App\Http\Controllers\Admin\RequeteVacataireController();
+        $premiereCorrection = $requete->heures_realisees()->where('id_seance_cours', 1)->firstOrFail();
+        $controller->supprimerCorrection($requete, $premiereCorrection);
+        $restauree = $premiereCorrection->fresh();
+        $this->assertNull($restauree->type_requete);
+        $this->assertFalse($restauree->sanction_annulee);
+        $this->assertEquals($reference->montant_total, $restauree->montant_total);
+        $this->assertSame(1, $requete->heures_realisees()->whereNotNull('type_requete')->count());
+        $this->assertSame(2, $requete->fresh()->total_consolidees);
+        $controller->supprimerCorrection($requete, $requete->heures_realisees()->whereNotNull('type_requete')->firstOrFail());
+        $this->assertSame(0, $requete->heures_realisees()->count());
+        $this->assertSame(0, $requete->fresh()->total_consolidees);
+        $this->assertSame(2, $this->import->heures_realisees()->count());
+    }
+
+    public function test_suppression_correction_refuse_ordre_valide_et_dossier_regroupe(): void
+    {
+        $requete = $this->nouvelleRequete();
+        $copie = $this->import->heures_realisees()->first()->replicate();
+        $copie->fill(['id_biometrie_import' => $requete->id, 'type_requete' => 'absence_justifiee', 'sanction_annulee' => true]);
+        $copie->save();
+        $controller = new \App\Http\Controllers\Admin\RequeteVacataireController();
+        $requete->update(['observations' => '[REGROUPE_DANS_IMPORT:99]']);
+        try { $controller->supprimerCorrection($requete, $copie); $this->fail('Un dossier regroupe ne peut pas etre modifie.'); }
+        catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { $this->assertSame(422, $e->getStatusCode()); }
+        $requete->update(['observations' => null]);
+        $this->import = $requete;
+        $this->controller->store(Request::create('/', 'POST', $this->data()), $requete);
+        try { $controller->supprimerCorrection($requete, $copie); $this->fail('Un ordre valide doit proteger la correction.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('requete', $e->errors()); }
+        $this->assertNotNull($copie->fresh());
     }
 
     public function test_claim_reference_shows_source_hours_and_single_biometric_punch_without_copying(): void
