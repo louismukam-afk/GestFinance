@@ -121,6 +121,40 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf);
     }
 
+    public function test_request_scope_keeps_all_monthly_sessions_only_for_corrected_teachers(): void
+    {
+        $correction = $this->heure(2, 1);
+        $correction->type_requete = 'retard_regularise';
+        $autreSeance = $this->heure(2, 2);
+        $autreEnseignant = $this->heure(2, 2);
+        $autreEnseignant->id_personnel = 2;
+        $service = new RapportImportBiometrie();
+        $resultat = $service->heuresEnseignantsCorriges(collect([$correction, $autreSeance, $autreEnseignant]));
+        $this->assertCount(2, $resultat);
+        $this->assertSame([1, 1], $resultat->pluck('id_personnel')->all());
+        $this->assertCount(1, $service->financesRequete($resultat));
+    }
+
+    public function test_regularisation_report_selects_retard_with_positive_sanction_and_keeps_monthly_context(): void
+    {
+        $import = new \App\Models\BiometrieImport(['type_import' => 'requete', 'observations' => '[REGULARISATION_DROIT_INTEGRAL]']);
+        $retard = $this->heure(2, 1);
+        $retard->fill(['type_requete' => 'retard_regularise', 'sanction_avant_requete' => 3000,
+            'sanction_annulee' => true, 'observation' => 'Regularisation collective du retard.']);
+        $absence = $this->heure(2, 0);
+        $absence->fill(['type_requete' => 'absence_justifiee', 'sanction_avant_requete' => 6000, 'sanction_annulee' => true]);
+        $zero = $this->heure(2, 2);
+        $zero->fill(['id_personnel' => 2, 'type_requete' => 'retard_regularise', 'sanction_avant_requete' => 0,
+            'sanction_annulee' => true, 'observation' => 'Regularisation collective du retard.']);
+        $service = new RapportImportBiometrie();
+        $resultat = $service->heuresPourRapport(collect([$retard, $absence, $zero]), $import);
+        $this->assertCount(2, $resultat);
+        $this->assertCount(1, $resultat->whereNotNull('type_requete'));
+        $this->assertNull($resultat[1]->type_requete);
+        $this->assertSame('absence_justifiee', $absence->type_requete);
+        $this->assertCount(1, $service->financesRequete($resultat));
+    }
+
     public function test_request_financial_table_separates_dates_of_the_same_course(): void
     {
         $premiere = $this->heure(2, 2);

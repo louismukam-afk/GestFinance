@@ -53,6 +53,7 @@ class VirementVacataireController extends Controller
 
     public function create(Request $request, BiometrieImport $import)
     {
+        abort_if($import->requeteRegroupee(), 422, 'Ce dossier a ete regroupe dans une regularisation. Utilisez le nouvel import indique dans ses observations.');
         $request->validate([
             'id_entite' => 'nullable|integer|exists:entites,id',
             'id_banque' => 'nullable|integer|exists:banques,id',
@@ -105,6 +106,7 @@ class VirementVacataireController extends Controller
             // Serialise les validations d'une entite et empeche les paiements en double.
             $entite = entite::whereKey($data['id_entite'])->lockForUpdate()->firstOrFail();
             $source = BiometrieImport::whereKey($import->id)->lockForUpdate()->firstOrFail();
+            abort_if($source->requeteRegroupee(), 422, 'Ce dossier a ete regroupe dans une regularisation. Utilisez le nouvel import indique dans ses observations.');
             if ($source->estRequete()) { BiometrieImport::whereKey($source->id_import_parent)->lockForUpdate()->firstOrFail(); }
             $deja = LigneVirementVacataire::where('id_entite', $entite->id)
                 ->where('id_biometrie_import', $source->id)->pluck('id_personnel')->all();

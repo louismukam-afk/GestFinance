@@ -66,6 +66,7 @@
         @endforeach
     @else
         @if($import->estRequete())
+        @if(str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]'))<p class="muted">Ce rapport présente les retards avec sanction calculée levée et les corrections de requêtes antérieures sans ordre validé, reprises dans cette régularisation. Ces dernières peuvent concerner une absence ou une présence et ne représentent pas nécessairement une sanction de retard. Les bulletins peuvent inclure des droits initiaux non encore virés. Les ordres archivés ne prouvent pas leur exécution bancaire.</p>@endif
         <p class="muted">Seules les plages corrigees par cette requete figurent dans le tableau. Le budget, le brut realise, la coupe et la sanction calculee concernent ces plages apres correction. La sanction effectivement retenue et le montant payable ne peuvent pas etre attribues par cours : ils sont calcules sur l'ensemble du mois et presentes dans le detail ci-dessous.</p>
         @else
         <p class="muted">Montants en FCFA. La coupe correspond aux heures non realisees au taux de chaque plage. La sanction supplementaire est plafonnee au brut realise pour chaque enseignant et chaque mois. Le net est un montant a payer, et non une preuve de paiement.</p>

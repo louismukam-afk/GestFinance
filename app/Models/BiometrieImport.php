@@ -49,6 +49,11 @@ class BiometrieImport extends Model
         return $this->type_import === 'requete';
     }
 
+    public function requeteRegroupee(): bool
+    {
+        return $this->estRequete() && str_contains((string) $this->observations, '[REGROUPE_DANS_IMPORT:');
+    }
+
     public function concerneEnseignants(): bool
     {
         return $this->type_import === null || in_array($this->type_import, ['cours', 'manuel', 'requete'], true);

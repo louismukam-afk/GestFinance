@@ -94,10 +94,12 @@ class VirementVacataireTest extends TestCase
             'etat' => $etat, 'total' => $etat->lignes->sum('net_a_payer'), 'totalLettres' => 'test',
         ])->render();
         foreach ([$this->controller->show($etat)->render(), $html] as $document) {
-            $this->assertStringContainsString('Par la présente, Institut Superieur Hintel autorise CBC', $document);
+            $this->assertStringContainsString('Institut Superieur Hintel autorise CBC, agence d’Etoudi', $document);
             $this->assertStringContainsString('<strong>COMPTE-987</strong>', $document);
+            $this->assertStringContainsString('dont les noms figurent sur la liste ci-dessous. Paiement des cours', $document);
         }
-        $this->assertLessThan(strpos($html, 'Paiement des cours'), strpos($html, 'Par la présente'));
+        $this->assertLessThan(strpos($html, 'Paiement des cours'), strpos($html, 'Institut Superieur Hintel autorise CBC'));
+        $this->assertStringContainsString('ORDRE DE VIREMENT DES SALAIRES', $html);
         $this->assertLessThan(strpos($html, '<table class="liste">'), strpos($html, 'Paiement des cours'));
     }
 
@@ -488,6 +490,58 @@ class VirementVacataireTest extends TestCase
         ]));
     }
 
+    public function test_retard_manuel_tolere_cinq_minutes_et_paye_le_temps_realise_au_dela(): void
+    {
+        $this->preparerCoursManuel();
+        $requete = $this->nouvelleRequete();
+        $controller = new \App\Http\Controllers\Admin\BiometrieHeureController();
+        foreach (['08:01' => 8.0, '08:05' => 8.0, '08:06' => 7.9] as $debut => $attendu) {
+            $controller->manualStore(new Request([
+                'id_biometrie_import' => $requete->id, 'id_cours_enseignant' => 1, 'id_seance_cours' => 1,
+                'date_seance' => '2026-10-01', 'heure_debut_reelle' => $debut, 'heure_fin_reelle' => '16:00',
+                'observation' => 'Pointages verifies', 'type_requete' => 'presence_manuelle',
+            ]));
+            $heure = $requete->heures_realisees()->firstOrFail();
+            $this->assertEquals($attendu, $heure->duree_realisee);
+            $this->assertTrue($heure->sanction_annulee);
+            $total = (new \App\Services\DecompteHeuresEnseignant())->totaux(collect([$heure]))->first();
+            $this->assertEquals($attendu * 3000, $total['montant_total']);
+        }
+        $controller->manualStore(new Request([
+            'id_biometrie_import' => $requete->id, 'id_cours_enseignant' => 1, 'id_seance_cours' => 1,
+            'date_seance' => '2026-10-01', 'heure_debut_reelle' => '08:06', 'heure_fin_reelle' => '15:00',
+            'observation' => 'Pointages verifies', 'type_requete' => 'presence_manuelle',
+        ]));
+        $heure = $requete->heures_realisees()->firstOrFail();
+        $this->assertEquals(6.9, $heure->duree_realisee);
+        $this->assertEquals(20700, (new \App\Services\DecompteHeuresEnseignant())->totaux(collect([$heure]))->first()['montant_total']);
+    }
+
+    public function test_consolidation_retard_cinq_et_six_minutes(): void
+    {
+        $this->preparerCoursManuel();
+        Schema::table('personnels', fn(Blueprint $t) => $t->string('nom_biometrie')->nullable());
+        Schema::table('plage_horaires', fn(Blueprint $t) => $t->string('statut')->default('actif'));
+        (require database_path('migrations/2026_05_09_000020_create_biometrie_personnel_mappings_table.php'))->up();
+        (require database_path('migrations/2026_05_11_000023_create_discipline_personnels_table.php'))->up();
+        DB::table('plage_horaires')->where('id', 1)->update(['heure_fin' => '10:00']);
+        $this->personnel->update(['nom_biometrie' => 'Enseignant test']);
+        $this->import->update(['date_fin' => '2026-10-01']);
+        $this->import->heures_realisees()->delete();
+        $controller = new \App\Http\Controllers\Admin\BiometrieHeureController();
+        foreach (['08:05' => 2.0, '08:06' => 1.9] as $debut => $attendu) {
+            $this->import->pointages()->delete();
+            foreach ([$debut, '10:00'] as $heure) {
+                \App\Models\BiometriePointage::create(['id_biometrie_import' => $this->import->id,
+                    'nom_biometrie' => 'Enseignant test', 'date_heure_pointage' => '2026-10-01 '.$heure.':00']);
+            }
+            $controller->consolider($this->import);
+            $heure = $this->import->heures_realisees()->firstOrFail();
+            $this->assertEquals($attendu, $heure->duree_realisee);
+            $this->assertEquals($attendu * 3000, (new \App\Services\DecompteHeuresEnseignant())->totaux(collect([$heure]))->first()['montant_total']);
+        }
+    }
+
     public function test_manual_corrections_require_request_and_unpaid_teacher_can_reach_payment(): void
     {
         $this->preparerCoursManuel();
@@ -597,6 +651,57 @@ class VirementVacataireTest extends TestCase
         $this->assertEquals(24000, $complement['brut_fiscal']);
         $this->assertEquals(22680, $complement['net_avant_frais']);
         $this->assertTrue($complement['details'][0]['base_initiale_isolee']);
+    }
+
+    public function test_regularisation_globale_paie_initial_non_vire_et_empeche_double_paiement(): void
+    {
+        $requete = $this->nouvelleRequete();
+        $requete->update(['observations' => '[REGULARISATION_DROIT_INTEGRAL]']);
+        $copie = $this->import->heures_realisees()->first()->replicate();
+        $copie->fill(['id_biometrie_import' => $requete->id, 'type_requete' => 'retard_regularise',
+            'sanction_annulee' => true, 'duree_avant_requete' => 6, 'montant_avant_requete' => 18000,
+            'sanction_avant_requete' => 6000]);
+        $copie->save();
+        $ligne = (new \App\Services\PaieImportVacataire())->lignes($requete)->first();
+        $this->assertEquals(18000, $ligne['brut_fiscal']);
+        $this->assertFalse($ligne['details'][0]['base_initiale_isolee']);
+        $parent = $this->import;
+        $this->import = $requete;
+        $this->controller->store(Request::create('/', 'POST', $this->data()), $requete);
+        $this->import = $parent;
+        try {
+            $this->controller->store(Request::create('/', 'POST', $this->data()), $parent);
+            $this->fail('Le salaire initial deja inclus dans la regularisation ne peut pas etre paye deux fois.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('personnels', $e->errors());
+        }
+    }
+
+    public function test_rapport_regularisation_inclut_requete_anterieure_non_viree(): void
+    {
+        $ancienne = $this->nouvelleRequete();
+        $globale = $this->nouvelleRequete();
+        $globale->update(['observations' => '[REGULARISATION_DROIT_INTEGRAL]']);
+        $ancienne->update(['observations' => '[REGROUPE_DANS_IMPORT:'.$globale->id.']']);
+        $source = $this->import->heures_realisees()->first()->replicate();
+        $source->fill(['id_biometrie_import' => $ancienne->id, 'type_requete' => 'presence_manuelle',
+            'sanction_avant_requete' => 0, 'sanction_annulee' => true]);
+        $source->save();
+        $copie = $source->replicate();
+        $copie->id_biometrie_import = $globale->id;
+        $copie->save();
+        $heures = $globale->heures_realisees()->get();
+        $filtrees = (new \App\Services\RapportImportBiometrie())->heuresPourRapport($heures, $globale);
+        $this->assertCount(1, $filtrees->whereNotNull('type_requete'));
+        $this->assertSame('presence_manuelle', $filtrees->first()->type_requete);
+    }
+
+    public function test_dossier_regroupe_ne_peut_plus_preparer_un_nouvel_ordre(): void
+    {
+        $requete = $this->nouvelleRequete();
+        $requete->update(['observations' => '[REGROUPE_DANS_IMPORT:99]']);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $this->controller->create(new Request(), $requete);
     }
 
     public function test_legacy_order_does_not_refund_a_sanction_that_was_never_deducted(): void

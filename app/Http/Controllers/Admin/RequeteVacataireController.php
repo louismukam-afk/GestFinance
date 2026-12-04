@@ -31,6 +31,7 @@ class RequeteVacataireController extends Controller
         DB::transaction(function () use ($requete, $data) {
             $dossier = BiometrieImport::whereKey($requete->id)->lockForUpdate()->firstOrFail();
             abort_unless($dossier->estRequete(), 404);
+            abort_if($dossier->requeteRegroupee(), 422, 'Ce dossier a ete regroupe et son motif ne peut plus etre modifie.');
             if (\App\Models\VirementVacataire::where('id_biometrie_import', $dossier->id)->exists()) {
                 throw ValidationException::withMessages(['motif_requete' => 'Ce dossier possede un ordre valide ; son motif ne peut plus etre modifie.']);
             }

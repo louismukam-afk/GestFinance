@@ -46,6 +46,7 @@
 </head>
 <body>
     <h2>{{ $title }}</h2>
+    @if($estRequete ?? false)<p>Les corrections peuvent concerner des retards ou des requêtes antérieures non virées. Les sanctions calculées sur les séances ne prouvent pas qu'une retenue a été effectivement prélevée ou remboursée.</p>@endif
 
     @if(($tableau ?? 'complet') !== 'totaux')
     @foreach($heures->isEmpty() ? collect([collect()]) : $heures->chunk(18) as $pageHeures)
@@ -63,7 +64,7 @@
                 <th>Non comptabilise</th>
                 <th>Taux</th>
                 <th>Montant brut</th>
-                <th>Sanction</th>
+                @if($estRequete ?? false)<th>Sanction calculée avant</th><th>Sanction levée calculée</th>@else<th>Sanction</th>@endif
                 <th>Statut</th>
                 <th>Observation</th>
             </tr>
@@ -86,12 +87,17 @@
                     <td class="right {{ $nonComptabilise > 0 ? 'anomalie' : '' }}">{{ number_format($nonComptabilise, 2, ',', ' ') }} h</td>
                     <td class="right">{{ number_format($heure->montant_taux, 0, ',', ' ') }}</td>
                     <td class="right">{{ number_format($heure->montant_total, 0, ',', ' ') }}</td>
+                    @if($estRequete ?? false)
+                    <td class="right">{{ $heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete, 2, ',', ' ') }}</td>
+                    <td class="right">{{ $heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete - ($heure->sanction_annulee ? 0 : $nonComptabilise * $heure->montant_taux), 2, ',', ' ') }}</td>
+                    @else
                     <td class="right">
                         {{ number_format($heure->sanction_annulee ? 0 : $nonComptabilise * $heure->montant_taux, 0, ',', ' ') }}
                         @if($heure->sanction_annulee)
                             <br>Sanction levee
                         @endif
                     </td>
+                    @endif
                     <td>{{ $heure->statut }}</td>
                     <td class="{{ $isAnomalie ? 'anomalie' : '' }}">
                         @if($heure->libelle_type_requete)

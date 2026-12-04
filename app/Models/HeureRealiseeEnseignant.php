@@ -15,6 +15,7 @@ class HeureRealiseeEnseignant extends Model
         'absence_justifiee' => 'Absence justifiee',
         'presence_manuelle' => 'Presence attestee par releve administratif',
         'pointage_incomplet' => 'Pointage incomplet',
+        'retard_regularise' => 'Regularisation du retard',
     ];
 
     public function getLibelleTypeRequeteAttribute(): ?string

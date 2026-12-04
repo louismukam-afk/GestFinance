@@ -24,7 +24,7 @@
                         <td style="white-space: nowrap;">{{ $import->date_debut->format('d/m/Y') }}<br>{{ $import->date_fin->format('d/m/Y') }}</td>
                         <td>{{ optional($import->created_at)->format('d/m/Y H:i') }}</td>
                         <td>{{ $import->total_lignes }}</td><td>{{ $import->total_non_associees }}</td><td>{{ $import->heures_realisees_count }}</td>
-                        <td>{{ $import->statut === 'consolide' ? 'Consolide' : 'A consolider' }}</td>
+                        <td>{{ $import->statut === 'consolide' || ($import->statut === 'manuel' && $import->heures_realisees_count > 0) ? 'Consolide' : 'A consolider' }}</td>
                         <td style="min-width: 280px;">
                             @if($import->heures_realisees_count > 0)
                                 <div style="display: flex; flex-wrap: wrap; gap: 6px;">

@@ -57,7 +57,11 @@ class PaieImportVacataire
             $originale = $initiales->where('id_entite', $ligne['id_entite'])->where('id_personnel', $ligne['id_personnel'])->first();
             $mois = $import->mois_requete->format('Y-m');
             $base = collect($originale?->details ?? [])->firstWhere('mois', $mois);
-            if (!$base && !$originale && ($sources->get($ligne['id_personnel'], collect())->contains('id_entite', $ligne['id_entite'])
+            $initialeArchivee = (bool) $base;
+            $regularisationGlobale = str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]');
+            if (!$base && $regularisationGlobale) {
+                $base = ['brut_fiscal' => 0, 'impot' => 0];
+            } elseif (!$base && !$originale && ($sources->get($ligne['id_personnel'], collect())->contains('id_entite', $ligne['id_entite'])
                 || $heures->where('id_personnel', $ligne['id_personnel'])->where('id_entite', $ligne['id_entite'])->contains(fn($h) => $h->type_requete === 'presence_manuelle'))) {
                 $theorique = $basesInitiales->first(fn($l) => $l['id_personnel'] === $ligne['id_personnel'] && $l['id_entite'] === $ligne['id_entite']);
                 $base = $theorique ? ['brut_fiscal' => $theorique['brut_fiscal'], 'impot' => $theorique['impot']] : ['brut_fiscal' => 0, 'impot' => 0];
@@ -76,7 +80,8 @@ class PaieImportVacataire
             $net = round($brut - $impot, 2);
             $detail = ['mois' => $mois, 'taux' => $ligne['details'][0]['taux'],
                 'brut_fiscal' => $brut, 'impot' => $impot, 'net_avant_frais' => $net,
-                'droit_revise' => $ligne['brut_fiscal'], 'deja_couvert' => $couvertBrut, 'base_initiale_isolee' => true,
+                'droit_revise' => $ligne['brut_fiscal'], 'deja_couvert' => $couvertBrut,
+                'base_initiale_isolee' => !$regularisationGlobale || $initialeArchivee,
                 'corrections' => $heures->where('id_personnel', $ligne['id_personnel'])->where('id_entite', $ligne['id_entite'])
                     ->filter(fn($h) => $h->type_requete !== null)->map(fn($h) => [
                         'date' => $h->date_seance->format('Y-m-d'), 'type' => $h->libelle_type_requete,

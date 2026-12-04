@@ -4,9 +4,56 @@ namespace App\Services;
 
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use App\Models\BiometrieImport;
+use App\Models\HeureRealiseeEnseignant;
 
 class RapportImportBiometrie
 {
+    public function heuresPourRapport(Collection $heures, ?BiometrieImport $import): Collection
+    {
+        if (!$import?->estRequete()) { return $heures; }
+        if (!str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]')) {
+            return $this->heuresEnseignantsCorriges($heures);
+        }
+
+        $cle = fn($h) => implode('|', [$h->id_personnel, $h->id_entite, $h->id_seance_cours,
+            $h->date_seance->format('Y-m-d'), $h->heure_debut_prevue]);
+        $reprises = collect();
+        if ($import->exists) {
+            $reprises = HeureRealiseeEnseignant::whereNotNull('type_requete')
+                ->whereHas('import', fn($q) => $q->where('id_import_parent', $import->id_import_parent)
+                    ->whereDate('mois_requete', $import->mois_requete)
+                    ->where('observations', 'like', '%[REGROUPE_DANS_IMPORT:'.$import->id.']%'))
+                ->whereNotExists(fn($q) => $q->selectRaw('1')->from('lignes_virement_vacataires as lv')
+                    ->whereColumn('lv.id_biometrie_import', 'heures_realisees_enseignants.id_biometrie_import')
+                    ->whereColumn('lv.id_personnel', 'heures_realisees_enseignants.id_personnel')
+                    ->whereColumn('lv.id_entite', 'heures_realisees_enseignants.id_entite'))
+                ->get()->mapWithKeys(fn($h) => [$cle($h) => true]);
+        }
+        $estRetardSanctionne = fn($h) => $h->type_requete !== null
+            && str_contains((string) $h->observation, 'Regularisation collective du retard.')
+            && $h->sanction_avant_requete !== null
+            && $h->sanction_avant_requete > ($h->sanction_annulee ? 0 : max($h->duree_prevue - $h->duree_realisee, 0) * $h->montant_taux);
+        $estCorrectionAffichee = fn($h) => $estRetardSanctionne($h)
+            || ($h->type_requete !== null && $reprises->has($cle($h)));
+        $personnels = $heures->filter($estCorrectionAffichee)->pluck('id_personnel')->unique();
+
+        return $heures->whereIn('id_personnel', $personnels)->map(function ($heure) use ($estCorrectionAffichee) {
+            if ($estCorrectionAffichee($heure) || $heure->type_requete === null) { return $heure; }
+            $copie = clone $heure;
+            $copie->type_requete = null;
+            return $copie;
+        })->values();
+    }
+
+    /** Conserve toutes les séances mensuelles des seuls enseignants corrigés. */
+    public function heuresEnseignantsCorriges(Collection $heures): Collection
+    {
+        $personnels = $heures->whereNotNull('type_requete')->pluck('id_personnel')->unique();
+
+        return $heures->whereIn('id_personnel', $personnels)->values();
+    }
+
     public function restitutionSanctions(Collection $heures): Collection
     {
         $personnels = $heures->whereNotNull('type_requete')->pluck('id_personnel')->unique();

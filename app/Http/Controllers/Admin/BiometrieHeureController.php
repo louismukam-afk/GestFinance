@@ -43,8 +43,9 @@ class BiometrieHeureController extends Controller
         abort_if($request->filled('id_biometrie_import') && !$importSelectionne, 404, 'Import biometrie introuvable.');
         $heures = $importSelectionne ? $this->heuresRealiseesCollection($request) : collect();
         if ($importSelectionne?->estRequete()) {
+            $heures = (new RapportImportBiometrie())->heuresPourRapport($heures, $importSelectionne);
             $corrections = $heures->whereNotNull('type_requete');
-            $totaux = $this->totauxParEnseignant($heures->whereIn('id_personnel', $corrections->pluck('id_personnel'))->values());
+            $totaux = $this->totauxParEnseignant($heures);
             $heures = $corrections->values();
         } else {
             $totaux = $this->totauxParEnseignant($heures);
@@ -110,8 +111,12 @@ class BiometrieHeureController extends Controller
         $data = $request->validate(['rapport' => 'required|in:discipline,financier', 'id_personnel' => 'nullable|integer|min:1']);
         $heures = $this->heuresRealiseesCollection(new Request(['id_biometrie_import' => $import->id, 'id_personnel' => $data['id_personnel'] ?? null]));
         abort_if($heures->isEmpty(), 422, 'Cet import ne contient aucune heure consolidee.');
-        $heures->loadMissing('cours.programme.specialite');
         $service = new RapportImportBiometrie();
+        if ($import->estRequete()) {
+            $heures = $service->heuresPourRapport($heures, $import);
+        }
+        $this->adapterMemoirePdf($heures->count());
+        $heures->loadMissing('cours.programme.specialite');
         $disciplines = DisciplinePersonnel::where('id_biometrie_import', $import->id)->get();
         $corrections = $import->estRequete()
             ? $service->correctionsRequete($heures) : collect();
@@ -206,7 +211,7 @@ class BiometrieHeureController extends Controller
     {
         $import = $request->filled('id_biometrie_import') ? BiometrieImport::find($request->id_biometrie_import) : null;
         $heures = $this->heuresRealiseesCollection($request);
-        if ($import?->estRequete()) { $heures = $heures->whereNotNull('type_requete')->values(); }
+        if ($import?->estRequete()) { $heures = (new RapportImportBiometrie())->heuresPourRapport($heures, $import)->whereNotNull('type_requete')->values(); }
         return Excel::download(new HeuresRealiseesExport($heures, !$import?->estRequete()), 'heures_realisees_enseignants.xlsx');
     }
 
@@ -219,10 +224,12 @@ class BiometrieHeureController extends Controller
             return $this->rapportImport(new Request(['rapport' => 'financier', 'id_personnel' => $request->id_personnel]), $import);
         }
         $heures = $this->heuresRealiseesCollection($request);
-        if ($import?->estRequete()) { $heures = $heures->whereNotNull('type_requete')->values(); }
+        if ($import?->estRequete()) { $heures = (new RapportImportBiometrie())->heuresPourRapport($heures, $import)->whereNotNull('type_requete')->values(); }
+        $this->adapterMemoirePdf($heures->count());
         $pdf = Pdf::loadView('Admin.EmploiTemps.biometrie.pdf', [
             'title' => $tableau === 'totaux' ? 'Recapitulatif global des heures et paiements' : 'Decompte des heures realisees',
             'tableau' => $tableau,
+            'estRequete' => $import?->estRequete() ?? false,
             'heures' => $heures,
             'totaux' => $this->totauxParEnseignant($heures),
         ])->setPaper('a4', 'landscape');
@@ -719,6 +726,7 @@ class BiometrieHeureController extends Controller
             ->findOrFail($data['id_seance_cours']);
 
         $import = BiometrieImport::pourEnseignants()->lockForUpdate()->findOrFail($data['id_biometrie_import']);
+        abort_if($import->requeteRegroupee(), 422, 'Ce dossier a ete regroupe dans une regularisation et ne peut plus etre modifie.');
 
         $dateSeance = Carbon::parse($data['date_seance']);
         if (!$import->estRequete()) {
@@ -795,8 +803,11 @@ class BiometrieHeureController extends Controller
             $realEndInput = Carbon::parse($dateSeance->format('Y-m-d') . ' ' . $data['heure_fin_reelle']);
             $realStart = $realStartInput->greaterThan($plannedStart) ? $realStartInput : $plannedStart;
             $realEnd = $realEndInput->lessThan($plannedEnd) ? $realEndInput : $plannedEnd;
+            $dansTolerance = $realStartInput->greaterThan($plannedStart)
+                && $plannedStart->diffInSeconds($realStartInput) <= 300
+                && !$realEndInput->lessThan($plannedEnd);
             $duration = $realEnd->greaterThan($realStart)
-                ? min($plannedDuration, round($realStart->diffInMinutes($realEnd) / 60, 2)) : 0;
+                ? ($dansTolerance ? $plannedDuration : min($plannedDuration, round($realStart->diffInMinutes($realEnd) / 60, 2))) : 0;
             if ($duration <= 0) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['heure_fin_reelle' => 'Les horaires attestes doivent couvrir une partie de la plage prevue.']);
             }
@@ -844,6 +855,7 @@ class BiometrieHeureController extends Controller
                 'statut' => $duration > 0 ? 'realise' : 'non_realise',
                 'observation' => $observation,
                 'sanction_annulee' => $data['type_requete'] === 'absence_justifiee' || ($ancienneHeure?->sanction_annulee ?? false)
+                    || ($data['type_requete'] !== 'absence_justifiee' && $realStartInput->greaterThan($plannedStart) && $duration > 0)
                     || (!$ancienneHeure && $presenceImport === 'absent' && $data['type_requete'] === 'presence_manuelle'),
                 'type_requete' => $data['type_requete'],
                 'duree_avant_requete' => $ancienneHeure?->duree_avant_requete ?? $ancienneHeure?->duree_realisee ?? 0,
@@ -948,7 +960,7 @@ class BiometrieHeureController extends Controller
         if (\App\Models\VirementVacataire::where('id_biometrie_import', $import->id)->exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['import' => 'Cet import possede un ordre valide : sa consolidation ne peut plus etre recalculee.']);
         }
-        if ($import->statut === 'manuel') {
+        if ($import->statut === 'manuel' || $import->estRequete()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['import' => 'Cet import est manuel : utilise la saisie manuelle pour ajouter ou modifier les heures.']);
         }
 
@@ -1726,6 +1738,8 @@ class BiometrieHeureController extends Controller
                 'montant_total' => round($duration * $montantTaux, 2),
                 'statut' => $statut,
                 'observation' => $observation,
+                'sanction_annulee' => $realStart && $realEnd && $realStart->greaterThan($plannedStart)
+                    && $duration > 0,
                 'id_user' => auth()->id() ?? 0,
             ]
         );
@@ -1770,7 +1784,7 @@ class BiometrieHeureController extends Controller
             ? $plannedStart->diffInMinutes($realStart)
             : 0;
 
-        if ($minutesRetard > 0) {
+        if ($realStart && $realStart->greaterThan($plannedStart) && $plannedStart->diffInSeconds($realStart) > 300) {
             DisciplinePersonnel::updateOrCreate(
                 array_merge($base, ['type_discipline' => 'retard']),
                 [
@@ -2286,6 +2300,18 @@ class BiometrieHeureController extends Controller
                 $heure->heure_fin_prevue,
             ]))
             ->values();
+    }
+
+    private function adapterMemoirePdf(int $nombreHeures): void
+    {
+        if ($nombreHeures <= 100) { return; }
+        $limite = trim((string) ini_get('memory_limit'));
+        if ($limite === '-1') { return; }
+        $unite = strtolower(substr($limite, -1));
+        $multiplicateur = ['g' => 1073741824, 'm' => 1048576, 'k' => 1024][$unite] ?? 1;
+        if ((float) $limite * $multiplicateur < 512 * 1048576) {
+            ini_set('memory_limit', '512M');
+        }
     }
 
     private function presencesPermanentsQuery(Request $request)

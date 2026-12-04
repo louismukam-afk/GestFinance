@@ -24,10 +24,9 @@ tr { page-break-inside:avoid; }
 @else
     <table class="entete"><tr><td>REPUBLIQUE DU CAMEROUN<br>PAIX - TRAVAIL - PATRIE<br><strong>{{ $etat->entite_nom }}</strong><br>DIRECTION<br>TEL : 697 54 73 38</td><td class="logo"><img src="{{ public_path('images/virements/ish.jpeg') }}"></td><td>REPUBLIC OF CAMEROON<br>PEACE - WORK - FATHERLAND<br><strong>HINTEL HIGHER INSTITUTE</strong><br>DIRECTION<br>TEL : 695 32 01 31</td></tr></table>
 @endif
-<h1>{{ $etat->modele === 'cef' ? 'ORDRE DE VIREMENT' : 'ORDRE DE VIREMENT DES SALAIRES' }}</h1>
-@if($etat->nature === 'requete')<p><strong>ETAT DES SALAIRES VACATAIRES APRES REQUETE</strong><br>Import initial #{{ $etat->id_import_parent }} - mois {{ $etat->mois_requete->format('m/Y') }} - complement de remuneration.</p>@endif
+<h1>ORDRE DE VIREMENT DES SALAIRES</h1>
 @include('Admin.EmploiTemps.virements.introduction', ['etat' => $etat])
-<p style="white-space:pre-wrap">{{ $etat->motif }}</p>
+@if($etat->nature === 'requete')<p><strong>ETAT DES SALAIRES VACATAIRES APRES REQUETE</strong><br>Import initial #{{ $etat->id_import_parent }} - mois {{ $etat->mois_requete->format('m/Y') }} - complement de remuneration.</p>@endif
 <p class="reference">Reference : OV-{{ $etat->id }} / Import #{{ $etat->id_biometrie_import }}. Periode : {{ $etat->date_debut->format('d/m/Y') }} au {{ $etat->date_fin->format('d/m/Y') }}. Montants en FCFA, apres impot et deduction des frais de transfert.</p>
 @if($arrondiArchive ?? false)<p class="reference"><strong>Attention :</strong> les montants de cet ordre archive comportent des centimes. Les montants ci-dessous sont arrondis au franc superieur ; les valeurs archivees restent inchangees.</p>@endif
 @foreach($etat->lignes->chunk(22) as $pageLignes)

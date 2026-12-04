@@ -23,6 +23,7 @@
                 @if($ordresDossier->isNotEmpty())<span class="badge badge-warning">Ordre validé</span>@else<span class="badge badge-info">Sans ordre validé</span>@endif
             </div>
             <div class="card-body">
+                @if($dossier->requeteRegroupee())<div class="alert alert-warning">Ce dossier a été regroupé dans une régularisation : {{ $dossier->observations }}. Utilisez le nouvel import pour les ordres restants.</div>@endif
                 <p><strong>Motif et décision :</strong> {{ $dossier->motif_requete }}</p>
                 @if($ordresDossier->isEmpty())
                 <form method="POST" action="{{ route('biometrie_heures.requetes.update', $dossier) }}" style="margin-bottom:15px">

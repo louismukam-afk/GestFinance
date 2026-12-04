@@ -41,6 +41,19 @@ class LoginController extends Controller
        $this->middleware('auth')->only('logout');
     }
 
+    protected function attemptLogin(Request $request)
+    {
+        try {
+            return $this->guard()->attempt($this->credentials($request), $request->boolean('remember'));
+        } catch (\RuntimeException $exception) {
+            if ($exception->getMessage() !== 'This password does not use the Bcrypt algorithm.') {
+                throw $exception;
+            }
+            // Ne pas accepter ni comparer les anciens formats non reconnus.
+            return false;
+        }
+    }
+
     protected function authenticated(Request $request, $user)
     {
         if (!$user->isActive()) {
