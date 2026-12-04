@@ -67,16 +67,17 @@
     @else
         @if($import->estRequete())
         @if(str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]'))<p class="muted">Ce rapport présente les retards avec sanction calculée levée et les corrections de requêtes antérieures sans ordre validé, reprises dans cette régularisation. Ces dernières peuvent concerner une absence ou une présence et ne représentent pas nécessairement une sanction de retard. Les bulletins peuvent inclure des droits initiaux non encore virés. Les ordres archivés ne prouvent pas leur exécution bancaire.</p>@endif
-        <p class="muted">Seules les plages corrigees par cette requete figurent dans le tableau. Le budget, le brut realise, la coupe et la sanction calculee concernent ces plages apres correction. La sanction effectivement retenue et le montant payable ne peuvent pas etre attribues par cours : ils sont calcules sur l'ensemble du mois et presentes dans le detail ci-dessous.</p>
+        <p class="muted">{{ ($avecContexte ?? false) ? 'Les plages corrigées et les autres séances de référence du mois des enseignants et entités concernés sont affichées pour expliquer le droit révisé. Une séance de référence ne signifie pas qu’elle reste impayée.' : 'Seules les plages corrigées par cette requête figurent dans le tableau.' }} Le budget, le brut réalisé, la coupe et la sanction calculée concernent chaque plage après correction. Les tirets ne sont pas des montants nuls : les sanctions retenues et le montant payable sont calculés sur l'ensemble du mois et ne peuvent pas être attribués à chaque cours.</p>
+        @if(($avecContexte ?? false) && $finances->contains(fn($ligne) => $ligne['nature_plage'] === 'Correction — origine à vérifier'))<p><strong>Origine à vérifier :</strong> certaines corrections subsistent dans la régularisation, mais leur dossier d'origine regroupé n'est plus disponible. Il faut vérifier leur historique et les paiements antérieurs avant un virement.</p>@endif
         @else
         <p class="muted">Montants en FCFA. La coupe correspond aux heures non realisees au taux de chaque plage. La sanction supplementaire est plafonnee au brut realise pour chaque enseignant et chaque mois. Le net est un montant a payer, et non une preuve de paiement.</p>
         @endif
         @foreach($finances->chunk(25) as $lignes)
             <table>
-                <thead><tr><th>Enseignant</th>@if($import->estRequete())<th>Cours</th><th>Date de seance</th>@endif<th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
+                <thead><tr><th>Enseignant</th>@if($import->estRequete())<th>Cours</th><th>Date de seance</th>@if($avecContexte ?? false)<th>Nature</th>@endif @endif<th>Mois</th><th>Budget prevu</th><th>Brut realise</th><th>Coupe heures</th><th>Sanction calculee</th><th>Sanction retenue</th><th>Sanction non imputable</th><th>Net a payer</th><th>Impact total</th></tr></thead>
                 <tbody>
                     @foreach($lignes as $ligne)
-                        <tr><td>{{ $ligne['enseignant'] }}</td>@if($import->estRequete())<td>{{ $ligne['matiere'] }} (#{{ $ligne['id_cours'] }})</td><td>{{ $ligne['date_seance'] }}</td>@endif<td>{{ $ligne['mois'] }}</td>
+                        <tr><td>{{ $ligne['enseignant'] }}</td>@if($import->estRequete())<td>{{ $ligne['matiere'] }} (#{{ $ligne['id_cours'] }})</td><td>{{ $ligne['date_seance'] }}</td>@if($avecContexte ?? false)<td>{{ $ligne['nature_plage'] }}</td>@endif @endif<td>{{ $ligne['mois'] }}</td>
                             @foreach(['montant_prevu', 'montant_brut', 'coupe_heures', 'montant_sanction', 'sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total'] as $cle)
                                 <td class="right">{{ $import->estRequete() && in_array($cle, ['sanction_retenue', 'sanction_non_imputable', 'montant_total', 'impact_total']) ? '—' : number_format($ligne[$cle], 0, ',', ' ') }}</td>
                             @endforeach
@@ -93,6 +94,14 @@
             </table>
         @endforeach
         @if($import->estRequete())
+        @if($avecContexte ?? false)
+        <h2>Sanctions mensuelles recalculées</h2>
+        <p class="muted">Ces montants sont calculés sur les séances mensuelles affichées, avant impôt. La sanction retenue est plafonnée au brut ; elle n'indique pas une retenue bancaire déjà effectuée. Pour le complément de la requête, consulter la décomposition du bulletin.</p>
+        <table><thead><tr><th>Enseignant</th><th>Mois</th><th>Brut réalisé</th><th>Sanction calculée</th><th>Sanction retenue calculée</th><th>Sanction non imputable calculée</th><th>Après sanction, avant impôt</th></tr></thead><tbody>
+        @foreach($financesMensuelles as $mensuel)<tr><td>{{ $mensuel['enseignant'] }}</td><td>{{ $mensuel['mois'] }}</td>@foreach(['montant_brut','montant_sanction','sanction_retenue','sanction_non_imputable','montant_total'] as $champ)<td class="right">{{ number_format($mensuel[$champ], 2, ',', ' ') }}</td>@endforeach</tr>@endforeach
+        </tbody></table>
+        @include('Admin.EmploiTemps.biometrie.decomposition_bulletins', ['bulletins' => $bulletins])
+        @endif
         <h2>Detail des corrections et des complements</h2>
         <p class="muted">La variation de sanction est calculee avant plafonnement : elle ne prouve pas qu'une retenue a ete prelevee ou remboursee. La variation des heures est exprimee en brut, avant impots. Le bulletin indique le complement reellement calcule et son statut.</p>
         <h3>Montants de sanction a restituer - estimation</h3>

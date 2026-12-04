@@ -47,6 +47,8 @@
 <body>
     <h2>{{ $title }}</h2>
     @if($estRequete ?? false)<p>Les corrections peuvent concerner des retards ou des requêtes antérieures non virées. Les sanctions calculées sur les séances ne prouvent pas qu'une retenue a été effectivement prélevée ou remboursée.</p>@endif
+    @if($avecContexte ?? false)<p>Les séances de référence complètent les corrections pour expliquer le droit mensuel. Elles ne sont pas nécessairement impayées individuellement ; le bulletin indique les sommes déjà couvertes lorsqu'elles sont disponibles.</p>@endif
+    @if(($avecContexte ?? false) && $heures->contains(fn($heure) => $heure->rapport_origine_a_verifier))<p><strong>Origine à vérifier :</strong> certaines corrections subsistent mais leur dossier d'origine regroupé n'est plus disponible. Vérifier l'historique et les paiements antérieurs avant un virement.</p>@endif
 
     @if(($tableau ?? 'complet') !== 'totaux')
     @foreach($heures->isEmpty() ? collect([collect()]) : $heures->chunk(18) as $pageHeures)
@@ -88,8 +90,8 @@
                     <td class="right">{{ number_format($heure->montant_taux, 0, ',', ' ') }}</td>
                     <td class="right">{{ number_format($heure->montant_total, 0, ',', ' ') }}</td>
                     @if($estRequete ?? false)
-                    <td class="right">{{ $heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete, 2, ',', ' ') }}</td>
-                    <td class="right">{{ $heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete - ($heure->sanction_annulee ? 0 : $nonComptabilise * $heure->montant_taux), 2, ',', ' ') }}</td>
+                    <td class="right">{{ $heure->type_requete === null ? 'Sans correction' : ($heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete, 2, ',', ' ')) }}</td>
+                    <td class="right">{{ $heure->type_requete === null ? 'Sans correction' : ($heure->sanction_avant_requete === null ? 'Non disponible' : number_format($heure->sanction_avant_requete - ($heure->sanction_annulee ? 0 : $nonComptabilise * $heure->montant_taux), 2, ',', ' ')) }}</td>
                     @else
                     <td class="right">
                         {{ number_format($heure->sanction_annulee ? 0 : $nonComptabilise * $heure->montant_taux, 0, ',', ' ') }}
@@ -100,6 +102,8 @@
                     @endif
                     <td>{{ $heure->statut }}</td>
                     <td class="{{ $isAnomalie ? 'anomalie' : '' }}">
+                        @if($heure->rapport_origine_a_verifier)<strong>Origine à vérifier</strong><br>@endif
+                        @if(($avecContexte ?? false) && !$heure->type_requete)<strong>Séance de référence</strong><br>@endif
                         @if($heure->libelle_type_requete)
                             <strong>{{ $heure->libelle_type_requete }}</strong><br>
                         @endif
@@ -112,6 +116,10 @@
         </tbody>
     </table>
     @endforeach
+
+    @if(($avecContexte ?? false) && ($bulletins ?? collect())->isNotEmpty())
+        @include('Admin.EmploiTemps.biometrie.decomposition_bulletins', ['bulletins' => $bulletins])
+    @endif
 
     @endif
 

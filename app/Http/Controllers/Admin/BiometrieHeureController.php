@@ -124,13 +124,16 @@ class BiometrieHeureController extends Controller
             ? (new \App\Services\BulletinsVacataires())->pourImport($import, isset($data['id_personnel']) ? (int) $data['id_personnel'] : null)
                 ->whereIn('id_personnel', $corrections->pluck('id_personnel'))->keyBy('id_personnel')
             : collect();
+        $avecContexte = $import->estRequete() && str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]');
 
         return Pdf::loadView('Admin.EmploiTemps.biometrie.rapport_import', [
             'title' => $data['rapport'] === 'discipline' ? 'Rapport de discipline des enseignants' : 'Rapport financier de consolidation',
             'rapport' => $data['rapport'],
             'import' => $import,
             'groupes' => $data['rapport'] === 'discipline' ? $service->discipline($heures, $disciplines) : collect(),
-            'finances' => $data['rapport'] === 'financier' ? ($import->estRequete() ? $service->financesRequete($heures) : $service->finances($heures)) : collect(),
+            'finances' => $data['rapport'] === 'financier' ? ($import->estRequete() ? $service->financesRequete($heures, $avecContexte) : $service->finances($heures)) : collect(),
+            'avecContexte' => $avecContexte,
+            'financesMensuelles' => $avecContexte ? $service->finances($service->heuresContexteRequete($heures)) : collect(),
             'corrections' => $corrections,
             'bulletins' => $bulletins,
             'restitutions' => $import->estRequete() && $data['rapport'] === 'financier' ? $service->restitutionSanctions($heures) : collect(),
@@ -225,12 +228,24 @@ class BiometrieHeureController extends Controller
             return $this->rapportImport(new Request(['rapport' => 'financier', 'id_personnel' => $request->id_personnel]), $import);
         }
         $heures = $this->heuresRealiseesCollection($request);
-        if ($import?->estRequete()) { $heures = (new RapportImportBiometrie())->heuresPourRapport($heures, $import)->whereNotNull('type_requete')->values(); }
+        $avecContexte = $import?->estRequete() && str_contains((string) $import->observations, '[REGULARISATION_DROIT_INTEGRAL]');
+        $bulletins = collect();
+        if ($import?->estRequete()) {
+            $service = new RapportImportBiometrie();
+            $heures = $service->heuresPourRapport($heures, $import);
+            $heures = $avecContexte ? $service->heuresContexteRequete($heures) : $heures->whereNotNull('type_requete')->values();
+            if ($avecContexte && $heures->isNotEmpty()) {
+                $bulletins = (new \App\Services\BulletinsVacataires())->pourImport($import, $request->filled('id_personnel') ? (int) $request->id_personnel : null)
+                    ->whereIn('id_personnel', $heures->pluck('id_personnel')->unique());
+            }
+        }
         $this->adapterMemoirePdf($heures->count());
         $pdf = Pdf::loadView('Admin.EmploiTemps.biometrie.pdf', [
             'title' => $tableau === 'totaux' ? 'Recapitulatif global des heures et paiements' : 'Decompte des heures realisees',
             'tableau' => $tableau,
             'estRequete' => $import?->estRequete() ?? false,
+            'avecContexte' => $avecContexte,
+            'bulletins' => $bulletins,
             'heures' => $heures,
             'totaux' => $this->totauxParEnseignant($heures),
         ])->setPaper('a4', 'landscape');

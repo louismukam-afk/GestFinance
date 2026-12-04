@@ -19,7 +19,13 @@ class RapportImportBiometrie
         $cle = fn($h) => implode('|', [$h->id_personnel, $h->id_entite, $h->id_seance_cours,
             $h->date_seance->format('Y-m-d'), $h->heure_debut_prevue]);
         $reprises = collect();
+        $sourcesConnues = collect();
         if ($import->exists) {
+            $sourcesConnues = HeureRealiseeEnseignant::whereNotNull('type_requete')
+                ->whereHas('import', fn($q) => $q->where('id_import_parent', $import->id_import_parent)
+                    ->whereDate('mois_requete', $import->mois_requete)
+                    ->where('observations', 'like', '%[REGROUPE_DANS_IMPORT:'.$import->id.']%'))
+                ->get()->mapWithKeys(fn($h) => [$cle($h) => true]);
             $reprises = HeureRealiseeEnseignant::whereNotNull('type_requete')
                 ->whereHas('import', fn($q) => $q->where('id_import_parent', $import->id_import_parent)
                     ->whereDate('mois_requete', $import->mois_requete)
@@ -34,12 +40,18 @@ class RapportImportBiometrie
             && str_contains((string) $h->observation, 'Regularisation collective du retard.')
             && $h->sanction_avant_requete !== null
             && $h->sanction_avant_requete > ($h->sanction_annulee ? 0 : max($h->duree_prevue - $h->duree_realisee, 0) * $h->montant_taux);
+        // Une copie peut subsister après suppression de son dossier source : son origine n'est alors plus vérifiable.
+        $origineManquante = fn($h) => $import->exists && $h->type_requete !== null
+            && str_starts_with((string) $h->observation, 'R ') && !$sourcesConnues->has($cle($h));
         $estCorrectionAffichee = fn($h) => $estRetardSanctionne($h)
-            || ($h->type_requete !== null && $reprises->has($cle($h)));
+            || ($h->type_requete !== null && $reprises->has($cle($h))) || $origineManquante($h);
         $personnels = $heures->filter($estCorrectionAffichee)->pluck('id_personnel')->unique();
 
-        return $heures->whereIn('id_personnel', $personnels)->map(function ($heure) use ($estCorrectionAffichee) {
-            if ($estCorrectionAffichee($heure) || $heure->type_requete === null) { return $heure; }
+        return $heures->whereIn('id_personnel', $personnels)->map(function ($heure) use ($estCorrectionAffichee, $origineManquante) {
+            if ($estCorrectionAffichee($heure) || $heure->type_requete === null) {
+                if ($origineManquante($heure)) { $heure->setAttribute('rapport_origine_a_verifier', true); }
+                return $heure;
+            }
             $copie = clone $heure;
             $copie->type_requete = null;
             return $copie;
@@ -78,17 +90,26 @@ class RapportImportBiometrie
             })->filter()->values();
     }
 
-    public function financesRequete(Collection $heures): Collection
+    public function financesRequete(Collection $heures, bool $avecContexte = false): Collection
     {
-        return $heures->whereNotNull('type_requete')
-            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->id_cours_enseignant.'|'.$h->date_seance->format('Y-m-d'))
+        $selection = $avecContexte ? $this->heuresContexteRequete($heures) : $heures->whereNotNull('type_requete');
+        return $selection
+            ->groupBy(fn($h) => $h->id_personnel.'|'.$h->id_entite.'|'.$h->id_cours_enseignant.'|'.$h->date_seance->format('Y-m-d').'|'.($h->type_requete === null ? 'reference' : 'correction'))
             ->map(function ($items) {
                 $ligne = $this->finances($items)->first();
                 $ligne['matiere'] = $items->first()->cours?->programme?->matiere?->nom_matiere ?? '-';
                 $ligne['id_cours'] = $items->first()->id_cours_enseignant;
+                $ligne['nature_plage'] = $items->first()->type_requete === null ? 'Séance de référence' : ($items->contains(fn($h) => $h->rapport_origine_a_verifier) ? 'Correction — origine à vérifier' : 'Correction');
                 $ligne['date_seance'] = $items->first()->date_seance->format('d/m/Y');
                 return $ligne;
             })->values();
+    }
+
+    /** Les séances de référence expliquent le droit mensuel, sans présumer qu'elles restent dues. */
+    public function heuresContexteRequete(Collection $heures): Collection
+    {
+        $cles = $heures->whereNotNull('type_requete')->mapWithKeys(fn($h) => [$h->id_personnel.'|'.$h->id_entite.'|'.$h->date_seance->format('Y-m') => true]);
+        return $heures->filter(fn($h) => $cles->has($h->id_personnel.'|'.$h->id_entite.'|'.$h->date_seance->format('Y-m')))->values();
     }
 
     public function correctionsRequete(Collection $heures): Collection

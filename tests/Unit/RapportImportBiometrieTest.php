@@ -166,6 +166,25 @@ class RapportImportBiometrieTest extends TestCase
         $this->assertSame(['15/10/2026', '22/10/2026'], $lignes->pluck('date_seance')->all());
     }
 
+    public function test_regularisation_affiche_les_seances_de_reference_de_la_meme_entite(): void
+    {
+        $correction = $this->heure(6, 5.38);
+        $correction->fill(['id_entite' => 1, 'id_cours_enseignant' => 10, 'date_seance' => '2026-10-13', 'type_requete' => 'absence_justifiee']);
+        $reference = $this->heure(4, 4);
+        $reference->fill(['id_entite' => 1, 'id_cours_enseignant' => 10, 'date_seance' => '2026-10-15', 'montant_taux' => 2000, 'montant_total' => 8000]);
+        $autreEntite = $this->heure(4, 4);
+        $autreEntite->id_entite = 2;
+        $autreEnseignant = $this->heure(4, 4);
+        $autreEnseignant->fill(['id_entite' => 1, 'id_personnel' => 2]);
+        $service = new RapportImportBiometrie();
+        $heures = collect([$correction, $reference, $autreEntite, $autreEnseignant]);
+        $lignes = $service->financesRequete($heures, true);
+        $this->assertCount(2, $lignes);
+        $this->assertSame(['Correction', 'Séance de référence'], $lignes->pluck('nature_plage')->all());
+        $this->assertSame('15/10/2026', $lignes[1]['date_seance']);
+        $this->assertEquals(8000, $lignes[1]['montant_brut']);
+    }
+
     public function test_request_restitution_total_excludes_other_monthly_earnings_and_confirmed_hours(): void
     {
         $travail = $this->heure(8, 8);
