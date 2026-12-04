@@ -134,6 +134,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('emploi-du-temps/emplois-enseignants/pdf', [CoursEnseignantController::class, 'emploiEnseignantPdf'])->name('cours_enseignants.emploi_enseignant_pdf');
     Route::get('emploi-du-temps/volumes-specialites', [CoursEnseignantController::class, 'volumesSpecialite'])->name('cours_enseignants.volumes_specialite');
     Route::get('emploi-du-temps/volumes-specialites/pdf', [CoursEnseignantController::class, 'volumesSpecialitePdf'])->name('cours_enseignants.volumes_specialite_pdf');
+    Route::get('emploi-du-temps/rapport-paie-periode', [\App\Http\Controllers\Admin\RapportPaiePeriodeController::class, 'index'])->name('rapport_paie_periode.index');
+    Route::get('emploi-du-temps/rapport-paie-periode/pdf', [\App\Http\Controllers\Admin\RapportPaiePeriodeController::class, 'pdf'])->name('rapport_paie_periode.pdf');
     Route::get('emploi-du-temps/decompte-heures', [BiometrieHeureController::class, 'index'])->name('biometrie_heures.index');
     Route::get('emploi-du-temps/decompte-heures/historique', [BiometrieHeureController::class, 'historique'])->name('biometrie_heures.historique');
     Route::get('emploi-du-temps/historique-enseignant', [\App\Http\Controllers\Admin\HistoriqueEnseignantController::class, 'index'])->name('historique_enseignant.index');

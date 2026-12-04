@@ -22,7 +22,7 @@ class BiometrieNettoyageTest extends TestCase
         Schema::create('seance_cours', function (Blueprint $t) { $t->id(); $t->integer('id_cours_enseignant'); $t->integer('id_plage_horaire'); });
         Schema::create('plage_horaires', function (Blueprint $t) { $t->id(); $t->string('type_plage'); });
         (require database_path('migrations/2026_05_09_000019_create_biometrie_decompte_tables.php'))->up();
-        Schema::table('biometrie_imports', fn(Blueprint $t) => $t->string('type_import')->nullable());
+        Schema::table('biometrie_imports', function (Blueprint $t) { $t->string('type_import')->nullable(); $t->unsignedBigInteger('id_import_parent')->nullable(); });
         $this->app['view']->share('errors', new \Illuminate\Support\ViewErrorBag());
     }
 
@@ -127,7 +127,7 @@ class BiometrieNettoyageTest extends TestCase
 
     public function test_deleting_an_import_removes_its_hours_without_touching_other_import(): void
     {
-        Schema::create('virements_vacataires', function (Blueprint $t) { $t->id(); $t->integer('id_biometrie_import'); });
+        Schema::create('virements_vacataires', function (Blueprint $t) { $t->id(); $t->integer('id_biometrie_import'); $t->integer('id_import_parent')->nullable(); });
         $supprime = $this->import();
         $conserve = $this->import('Conserver');
         $this->heure($supprime->id);
@@ -138,5 +138,51 @@ class BiometrieNettoyageTest extends TestCase
         $this->assertSame(route('biometrie_heures.index'), $response->getTargetUrl());
         $this->assertSame([$heure->id], HeureRealiseeEnseignant::pluck('id')->all());
         $this->assertSame([$pointage->id], BiometriePointage::pluck('id')->all());
+    }
+
+    public function test_import_avec_requete_ou_ordre_lie_ne_peut_pas_etre_supprime(): void
+    {
+        Schema::create('virements_vacataires', function (Blueprint $t) { $t->id(); $t->integer('id_biometrie_import'); $t->integer('id_import_parent')->nullable(); });
+        $parent = $this->import();
+        $requete = $this->import('Requête', 'requete');
+        $requete->update(['id_import_parent' => $parent->id]);
+        $controller = new BiometrieHeureController();
+        try { $controller->destroy($parent); $this->fail('La requête doit protéger son import.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('import', $e->errors()); }
+        DB::table('virements_vacataires')->insert(['id_biometrie_import' => $requete->id, 'id_import_parent' => $parent->id]);
+        foreach ([$parent, $requete] as $import) {
+            try { $controller->destroy($import); $this->fail('Un ordre doit protéger son import et son origine.'); }
+            catch (ValidationException $e) { $this->assertArrayHasKey('import', $e->errors()); }
+        }
+        $this->assertSame(2, BiometrieImport::count());
+        $html = $controller->historique(new Request())->render();
+        $this->assertStringContainsString(route('biometrie_heures.destroy', $parent), $html);
+        $this->assertStringContainsString('Supprimer', $html);
+    }
+
+    public function test_suppression_depuis_historique_supprime_ordres_et_requetes_lies_uniquement(): void
+    {
+        Schema::create('virements_vacataires', function (Blueprint $t) { $t->id(); $t->integer('id_biometrie_import'); $t->integer('id_import_parent')->nullable(); });
+        Schema::create('lignes_virement_vacataires', function (Blueprint $t) { $t->id(); $t->foreignId('id_virement')->constrained('virements_vacataires')->restrictOnDelete(); });
+        $parent = $this->import();
+        $requete = $this->import('Requête', 'requete');
+        $requete->update(['id_import_parent' => $parent->id]);
+        $autre = $this->import('Autre');
+        $this->heure($parent->id); $this->heure($requete->id); $autreHeure = $this->heure($autre->id);
+        $this->pointage($parent->id, 'Parent'); $autrePointage = $this->pointage($autre->id, 'Autre');
+        $idsOrdres = [];
+        foreach ([[$parent->id, null], [$requete->id, $parent->id], [$autre->id, null]] as [$idImport, $idParent]) {
+            $id = DB::table('virements_vacataires')->insertGetId(['id_biometrie_import' => $idImport, 'id_import_parent' => $idParent]);
+            DB::table('lignes_virement_vacataires')->insert(['id_virement' => $id]);
+            $idsOrdres[] = $id;
+        }
+        $this->app->instance('request', new Request(['retour' => 'historique']));
+        $response = (new BiometrieHeureController())->destroy($parent);
+        $this->assertSame(route('biometrie_heures.historique'), $response->getTargetUrl());
+        $this->assertSame([$autre->id], BiometrieImport::pluck('id')->all());
+        $this->assertSame([$autreHeure->id], HeureRealiseeEnseignant::pluck('id')->all());
+        $this->assertSame([$autrePointage->id], BiometriePointage::pluck('id')->all());
+        $this->assertSame([$idsOrdres[2]], DB::table('virements_vacataires')->pluck('id')->all());
+        $this->assertSame([$idsOrdres[2]], DB::table('lignes_virement_vacataires')->pluck('id_virement')->all());
     }
 }

@@ -39,6 +39,11 @@
                             @else
                                 <a class="btn btn-default btn-sm" href="{{ route('biometrie_heures.index', ['id_biometrie_import' => $import->id]) }}"><i class="fa fa-calculator"></i> Consolider</a>
                             @endif
+                            <form method="POST" action="{{ route('biometrie_heures.destroy', $import) }}" style="display:inline-block; margin-top:6px;" onsubmit="return confirm('Supprimer cet import, ses dossiers de requête liés, leurs pointages, consolidations et ordres de virement archivés ? Cette action est irréversible. La suppression ne peut pas annuler un virement déjà transmis à la banque et peut permettre un nouveau paiement.');">
+                                @csrf @method('DELETE')
+                                <input type="hidden" name="retour" value="historique">
+                                <button type="submit" class="btn btn-danger btn-sm"><i class="fa fa-trash"></i> Supprimer</button>
+                            </form>
                         </td>
                     </tr>
                 @empty

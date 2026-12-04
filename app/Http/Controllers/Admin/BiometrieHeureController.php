@@ -1137,11 +1137,37 @@ class BiometrieHeureController extends Controller
 
     public function destroy(BiometrieImport $import)
     {
-        DB::transaction(function () use ($import) {
+        abort_unless($import->concerneEnseignants(), 404);
+        $depuisHistorique = request()->input('retour') === 'historique';
+        DB::transaction(function () use ($import, $depuisHistorique) {
             $source = BiometrieImport::whereKey($import->id)->lockForUpdate()->firstOrFail();
-            if (\App\Models\VirementVacataire::where('id_biometrie_import', $source->id)->exists()) {
+            if ($depuisHistorique) {
+                $ids = collect([$source->id]);
+                $aExplorer = collect([$source->id]);
+                while ($aExplorer->isNotEmpty()) {
+                    $enfants = BiometrieImport::whereIn('id_import_parent', $aExplorer)->lockForUpdate()->get();
+                    abort_if($enfants->contains(fn($enfant) => !$enfant->concerneEnseignants()), 422, 'Un import lié ne concerne pas les enseignants.');
+                    $aExplorer = $enfants->pluck('id')->diff($ids)->values();
+                    $ids = $ids->concat($aExplorer)->unique()->values();
+                }
+                $ordres = \App\Models\VirementVacataire::where(fn($q) => $q->whereIn('id_biometrie_import', $ids)
+                    ->orWhereIn('id_import_parent', $ids))->lockForUpdate()->pluck('id');
+                LigneVirementVacataire::whereIn('id_virement', $ordres)->delete();
+                \App\Models\VirementVacataire::whereIn('id', $ordres)->delete();
+                HeureRealiseeEnseignant::whereIn('id_biometrie_import', $ids)->delete();
+                BiometriePointage::whereIn('id_biometrie_import', $ids)->delete();
+                foreach ($ids->reverse() as $id) { BiometrieImport::whereKey($id)->delete(); }
+                return;
+            }
+            if (\App\Models\VirementVacataire::where(fn($q) => $q->where('id_biometrie_import', $source->id)
+                ->orWhere('id_import_parent', $source->id))->exists()) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
-                    'import' => 'Ce dossier de requete possede deja un ordre de virement valide et ne peut plus etre supprime.',
+                    'import' => 'Cet import est lié à un ordre de virement et ne peut pas être supprimé.',
+                ]);
+            }
+            if (BiometrieImport::where('id_import_parent', $source->id)->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'import' => 'Cet import possède des dossiers de requête liés et ne peut pas être supprimé.',
                 ]);
             }
             HeureRealiseeEnseignant::where('id_biometrie_import', $source->id)->delete();
@@ -1149,6 +1175,9 @@ class BiometrieHeureController extends Controller
             $source->delete();
         });
 
+        if ($depuisHistorique) {
+            return redirect()->route('biometrie_heures.historique')->with('success', 'Import, dossiers liés, consolidations et ordres associés supprimés.');
+        }
         return $import->estRequete()
             ? redirect()->route('biometrie_heures.manual.create')->with('success', 'Dossier de requete supprime. L import initial est conserve.')
             : redirect()->route('biometrie_heures.index')->with('success', 'Import biometrie supprime.');
